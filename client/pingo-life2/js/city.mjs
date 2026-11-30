@@ -1,7 +1,8 @@
 // Mundo do Pingo — Cidade Aurora no navegador: prédios, gente, empregos (minijogos), terrenos, veículos e carrinho de venda.
 // O servidor decide tudo; aqui só se desenha e se conversa com ele. Recebe do world.mjs as ferramentas de que precisa (H).
-import { BUILDINGS, BOSSES, PEDS, pedPos, LOTS, LOT, LOT_CROPS, FARM_NAMES, JOBS, jobOf, buildingOf, VEH, vehItem, payOf, lotSlot } from '../shared/city.mjs?v=20261213-veiculo2';
-import { buildingSprite, lightWindows, drawLotGround, drawCrop, drawVehicle, drawPool, inPool, drawSwim, spr } from './city-art.mjs?v=20261213-veiculo2';
+import { BUILDINGS, BOSSES, PEDS, pedPos, LOTS, LOT, LOT_CROPS, FARM_NAMES, JOBS, jobOf, buildingOf, VEH, vehItem, payOf, lotSlot } from '../shared/city.mjs?v=20261201-mares7';
+import { buildingSprite, lightWindows, drawLotGround, drawCrop, drawVehicle, drawPool, inPool, drawSwim, spr } from './city-art.mjs?v=20261201-mares7';
+import { drawBoat } from './world-art-x.mjs?v=20261201-mares7';
 import { drawPixelPingo } from './pingo-pixel.mjs?v=20261118-pixel1';
 import { drawText, drawTextCentered } from './pixel.mjs?v=20261118-pixel1';
 
@@ -23,12 +24,16 @@ export function createCity(H) {
 
   /* ───── veículos ───── */
   const vehDef = id => (id && VEH[id]) || null;
-  const speedMul = () => (vehDef(S.veh.eq)?.mul || 1);
+  // barcos: só andam (e só aceleram) na água; em terra o Pingo desce e anda a pé
+  const onWater = (x, y) => { const tx = Math.floor(x / TS), ty = Math.floor(y / TS); if (tx < 0 || ty < 0 || tx >= WM.MW || ty >= WM.MH) return false; return !!WM.BOAT_WATER[H.world.g[ty * WM.MW + tx]]; };
+  const speedMul = () => { const v = vehDef(S.veh.eq); if (!v) return 1; return v.kind === 'boat' ? (onWater(P.x, P.y) ? v.mul : 1) : v.mul || 1; };
+  const boatSea = () => { const v = vehDef(S.veh.eq); return v?.kind === 'boat' ? v.sea || 1 : 0; };
   // onde o pingo senta em cada veículo: feet = altura dos pés; clip = altura da lataria (o que está abaixo fica escondido, ele vai "dentro")
   const SEAT = { scooter: { feet: 4 }, soap: { feet: 6 }, bike: { feet: 8 }, kart: { feet: 4, clip: 8 }, buggy: { feet: 5, clip: 11 }, moto: { feet: 7, clip: 11 }, car: { feet: 3, clip: 9 }, sport: { feet: 3, clip: 8 } };
   function drawRider(c, p, id, drawPing, now_) {
     const v = vehDef(id); if (!v) { drawPing(0, true); return; }
     const f = p.f || 1, spd = Math.min(1, p.spd || 0), tilt = p.tilt || 0;
+    if (v.kind === 'boat') { if (onWater(p.x, p.y)) { const lift = drawBoat(c, v, p.x, p.y + 3, f, spd > .05, now_); drawPing(-lift + 3, true); drawBoat(c, v, p.x, p.y + 3, f, spd > .05, now_, 'front'); } else drawPing(0, true); return; }
     if (v.kind === 'cart') { drawPing(0, true); drawVehicle(c, v, p.x + f * 8, p.y, f, spd > .05, now_, id); return; }
     const bounce = spd > .05 ? Math.sin(now_ * 22) * .7 * spd : 0;
     c.save(); c.translate(Math.round(p.x), Math.round(p.y)); c.rotate(tilt * f); c.translate(-Math.round(p.x), -Math.round(p.y + bounce));
@@ -263,5 +268,5 @@ export function createCity(H) {
   function mgDown(v) { if (mg && v === 'hold') mg.act('down'); }
   function mgUp(v) { if (mg && v === 'hold') mg.act('up'); }
 
-  return { S: () => S, apply, refresh, bindSocket, paintHud, ground, entities, consider, act, handles, click, mgClick, mgDown, mgUp, openVeh, speedMul, drawRider, swimAt, drawSwim, poolList, vehDef, spr, drawText, drawTextCentered, isReady: () => ready };
+  return { S: () => S, apply, refresh, bindSocket, paintHud, ground, entities, consider, act, handles, click, mgClick, mgDown, mgUp, openVeh, speedMul, boatSea, onWater, drawRider, swimAt, drawSwim, poolList, vehDef, spr, drawText, drawTextCentered, isReady: () => ready };
 }

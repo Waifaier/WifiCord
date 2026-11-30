@@ -1,10 +1,10 @@
 // Ícones em pixel art do Mundo do Pingo: cada item, ferramenta, ovo, pet e prêmio tem o seu desenho (16×16).
 // Os desenhos saem de moldes pequenos (um por tipo de coisa) pintados com a cor do item; um contorno escuro é
 // acrescentado sozinho. O resultado vira uma imagem pequena (data URL) guardada na memória, então desenhar de novo é de graça.
-import { ITEMS, PETS, PET_INFO, EGG, COSM, TOOLS } from '../shared/world.mjs?v=20261213-veiculo2';
+import { ITEMS, PETS, PET_INFO, EGG, COSM, TOOLS } from '../shared/world.mjs?v=20261201-mares7';
 
-import { VEH } from '../shared/city.mjs?v=20261213-veiculo2';
-import { drawVehicle } from './city-art.mjs?v=20261213-veiculo2';
+import { VEH } from '../shared/city.mjs?v=20261201-mares7';
+import { drawVehicle } from './city-art.mjs?v=20261201-mares7';
 const OUT = '#171433', N = 16;
 const hx = h => { const s = h.replace('#', ''); const f = s.length === 3 ? s.split('').map(c => c + c).join('') : s; return [parseInt(f.slice(0, 2), 16), parseInt(f.slice(2, 4), 16), parseInt(f.slice(4, 6), 16)]; };
 const toHex = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');

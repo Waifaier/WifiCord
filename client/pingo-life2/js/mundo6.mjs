@@ -24,6 +24,8 @@ const ACH = [ // id, nome, o que fazer, teste, progresso
   ['maratona', 'Maratonista', 'Ande 25 km', s => s.m >= 25000, s => [s.m, 25000]],
   ['explorador', 'Explorador', 'Conheça 5 regiões', s => s.regions.length >= 5, s => [s.regions.length, 5]],
   ['mundo', 'Dono do mapa', 'Conheça as 9 regiões', s => s.regions.length >= 9, s => [s.regions.length, 9]],
+  ['navegante', 'Navegante', 'Conheça 20 regiões (mar, ilhas e cavernas contam)', s => s.regions.length >= 20, s => [s.regions.length, 20]],
+  ['lenda', 'Lenda do mapa', 'Conheça 35 regiões', s => s.regions.length >= 35, s => [s.regions.length, 35]],
   ['maos', 'Mãos à obra', 'Colete 50 vezes', s => s.gather >= 50, s => [s.gather, 50]],
   ['colecionador', 'Colecionador', 'Colete 500 vezes', s => s.gather >= 500, s => [s.gather, 500]],
   ['pescador', 'Pescador', 'Pesque 10 peixes', s => s.fish >= 10, s => [s.fish, 10]],
@@ -102,6 +104,7 @@ const CSS = `
 `;
 
 /* ───── fábrica ───── */
+const RAINBOW_S = 18; // arco-íris depois da chuva: aparece e some em ~18 s (antes ficava 80 s na tela)
 export function createExtras(env) {
   const { root, P, TS, MW, T, world, REGIONS, regionIdx, toast, float, sfx, esc } = env;
   if (!document.getElementById('x6-css')) { const st = document.createElement('style'); st.id = 'x6-css'; st.textContent = CSS; document.head.append(st); }
@@ -131,7 +134,7 @@ export function createExtras(env) {
   const burst = (x, y, n, cols, sp = 40, life = .9) => { for (let i = 0; i < n; i++) { const a = rnd(0, TAU), v = rnd(sp * .3, sp); fx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 10, life: life * rnd(.6, 1.1), t: 0, col: pick(cols), sz: Math.random() < .3 ? 2 : 1, g: 30 }); } };
 
   /* ───── conquistas, selos, desbloqueios ───── */
-  const stamp = id => { if (!S.stamps.includes(id)) { S.stamps.push(id); mark(); say(`Selo novo no diário: ${/^r\d$/.test(id) ? REGIONS[+id.slice(1)].name : SPECIAL_STAMPS[id]}!`); } };
+  const stamp = id => { if (!S.stamps.includes(id)) { S.stamps.push(id); mark(); say(`Selo novo no diário: ${/^r\d+$/.test(id) ? REGIONS[+id.slice(1)]?.name : SPECIAL_STAMPS[id]}!`); } };
   const petsOpen = () => ({ bolotinha: S.ach.passos, pip: S.ach.fiel, lume: S.ach.brilhos, nuvem: S.ach.mundo });
   const trailsOpen = () => ({ flores: S.ach.andarilho, estrelas: S.ach.maratona, coracoes: S.ach.sonhador, arcoiris: S.ach.mundo, brasas: S.ach.acampante, notas: S.ach.musico });
   function check() {
@@ -141,7 +144,7 @@ export function createExtras(env) {
   function note(kind, d = {}) {
     if (kind === 'gather') S.gather++; else if (kind === 'chest') { S.chests++; stamp('bau'); } else if (kind === 'craft') S.craft++; else if (kind === 'eat') S.eat++;
     else if (kind === 'fish') { S.fish++; if (d.perfect) S.perfect++; stamp('pesca'); }
-    else if (kind === 'region') { if (!S.regions.includes(d)) S.regions.push(d); stamp('r' + d); }
+    else if (kind === 'region') { const k = REGIONS.findIndex(r => r.name === REGIONS[d]?.name); if (k < 0) return; if (!S.regions.includes(k)) S.regions.push(k); stamp('r' + k); } // regiões com o mesmo nome (mar sem fim, ilha dos girassóis) contam uma vez só
     mark(); check();
   }
 
@@ -315,7 +318,7 @@ export function createExtras(env) {
       if (s.y > cam.h + 6) { s.y = -6; s.x = rnd(0, cam.w); } if (s.y < -8) { s.y = cam.h + 4; s.x = rnd(0, cam.w); } if (s.x > cam.w + 6) s.x = -4; if (s.x < -6) s.x = cam.w + 4;
     }
     // clima: arco-íris depois da chuva, trovoada, chuva de fundo
-    if (lastClima === 'chuva' && clima !== 'chuva' && night < .35) { rainbow = 80; stamp('chuva'); say('Parou de chover… olhe o céu!'); }
+    if (lastClima === 'chuva' && clima !== 'chuva' && night < .35) { rainbow = RAINBOW_S; stamp('chuva'); say('Parou de chover… olhe o céu!'); }
     lastClima = clima; if (rainbow > 0) rainbow -= dt; if (flash > 0) flash -= dt * 2.4;
     const sf = env.storm?.(), storm = clima === 'chuva' && (sf != null ? sf : Math.floor(Date.now() / 2700e3) % 3 === 0);
     if (storm && now > nextStorm) { nextStorm = now + rnd(10, 32); flash = .75; thunder(rnd(.3, 1.8)); if (Math.random() < .35) setTimeout(() => { flash = .6; }, 190); }
@@ -414,7 +417,7 @@ export function createExtras(env) {
     }
     // arco-íris
     if (rainbow > 0) {
-      const a = Math.min(1, rainbow / 12, (80 - rainbow) / 6) * .38, cx = w * .5 - (cam.x % 600) * .02, cy = h * 1.25;
+      const a = Math.min(1, rainbow / 5, (RAINBOW_S - rainbow) / 3) * .38, cx = w * .5 - (cam.x % 600) * .02, cy = h * 1.25;
       ['#ff5a5a', '#ff9a3d', '#ffe36e', '#6ff0b8', '#58b8ff', '#9a7aff'].forEach((col, i) => { c.strokeStyle = col; c.globalAlpha = a; c.lineWidth = 4; c.beginPath(); c.arc(cx, cy, h * 1.0 - i * 4, Math.PI * 1.1, Math.PI * 1.9); c.stroke(); }); c.globalAlpha = 1;
     }
     // estrela cadente
@@ -442,7 +445,7 @@ export function createExtras(env) {
     } else if (tab === 'conquistas') {
       body = `<div class="x6-grid">${ACH.map(([id, nm, how, , pr]) => { const done = S.ach[id], [v, mx] = pr(S); return `<div class="x6-cell ${done ? 'on' : 'off'}"><b>${esc(nm)}</b><span>${esc(how)}</span>${done ? '<span class="w-ok">Concluída</span>' : `<div class="x6-bar"><i style="width:${clamp(v / mx * 100, 0, 100)}%"></i></div>`}</div>`; }).join('')}</div>`;
     } else if (tab === 'selos') {
-      const all = [...REGIONS.map((r, i) => ['r' + i, r.name, r.col]), ...Object.entries(SPECIAL_STAMPS).map(([k, v]) => [k, v, '#ffe36e'])];
+      const all = [...REGIONS.map((r, i) => ['r' + i, r.name, r.col]).filter(([, n], i) => REGIONS.findIndex(r => r.name === n) === i), ...Object.entries(SPECIAL_STAMPS).map(([k, v]) => [k, v, '#ffe36e'])];
       body = `<p class="muted">${S.stamps.length} de ${all.length} selos. Cada lugar novo e cada primeira vez ganha um carimbo.</p><div class="x6-grid">${all.map(([id, nm, col]) => S.stamps.includes(id) ? `<div class="x6-cell"><div class="x6-stamp" style="color:${col}">${esc(nm)}</div></div>` : '<div class="x6-cell off"><div class="x6-stamp" style="color:#6a70b0">?</div></div>').join('')}</div>`;
     } else if (tab === 'bichos') {
       const op = petsOpen();

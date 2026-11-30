@@ -11,7 +11,10 @@ let worldP = null;
 let cityP = null;
 const loadCity = () => (cityP ||= import(pathToFileURL(path.join(SHARED, 'city.mjs')).href));
 // carrega o mundo e instala por cima a Cidade Aurora grande (ovos raros, veículos, empregos, terrenos, decorações)
-const loadWorld = () => (worldP ||= (async () => { const Wm = await import(pathToFileURL(path.join(SHARED, 'world.mjs')).href), Cm = await loadCity(); Cm.installCity(Wm); return Wm; })());
+let xP = null;
+const loadX = () => (xP ||= import(pathToFileURL(path.join(SHARED, 'world-x.mjs')).href));
+// carrega o mundo e instala por cima a Cidade Aurora grande e o lote 7 (mar, ilhas, cavernas, interiores, chefões)
+const loadWorld = () => (worldP ||= (async () => { const Wm = await import(pathToFileURL(path.join(SHARED, 'world.mjs')).href), Cm = await loadCity(), X = await loadX(); Cm.installCity(Wm); X.installExpansion(Wm, Cm); return Wm; })());
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
@@ -20,7 +23,7 @@ const VISIT = ['todos', 'amigos', 'ninguem'];
 const CHANNEL_MAX = 40, ITEM_MAX = 999;
 
 async function createPingoWorld(db, house, areFriends, clock = Date.now) {
-  const W = await loadWorld(), Cmod = await loadCity(), world = W.buildWorld();
+  const W = await loadWorld(), Cmod = await loadCity(), X = await loadX(), world = W.buildWorld();
   for (let i = 1; i < W.NREG; i++) world.ensure(i); // o servidor monta o mundo todo uma vez (cada navegador só monta o que está perto)
   db.exec(`
     CREATE TABLE IF NOT EXISTS pingo_world_inv(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, item TEXT NOT NULL, qty INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, item));
@@ -41,6 +44,7 @@ async function createPingoWorld(db, house, areFriends, clock = Date.now) {
     CREATE TABLE IF NOT EXISTS pingo_world_lake(cell TEXT PRIMARY KEY, stock REAL NOT NULL, t INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS pingo_world_bottle(id INTEGER PRIMARY KEY AUTOINCREMENT, author INTEGER REFERENCES users(id) ON DELETE CASCADE, text TEXT NOT NULL, region INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, found_by INTEGER REFERENCES users(id) ON DELETE CASCADE, found_at INTEGER, hidden INTEGER NOT NULL DEFAULT 0, reply TEXT, reply_at INTEGER, reply_seen INTEGER NOT NULL DEFAULT 1, reported INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS pingo_world_bottle_free ON pingo_world_bottle(found_by, author);
+    CREATE TABLE IF NOT EXISTS pingo_world_portal(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, x REAL NOT NULL, y REAL NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS pingo_house_ext(house_id INTEGER PRIMARY KEY REFERENCES pingo_house(id) ON DELETE CASCADE, plot INTEGER, level INTEGER NOT NULL DEFAULT 1, facade TEXT NOT NULL DEFAULT '{}', visit TEXT NOT NULL DEFAULT 'amigos');
   `);
   const day = () => W.dayIndex(clock());
@@ -129,7 +133,7 @@ async function createPingoWorld(db, house, areFriends, clock = Date.now) {
     if (!r) { db.prepare('INSERT OR IGNORE INTO pingo_world_prof(user_id, t) VALUES(?,?)').run(user, clock()); r = db.prepare('SELECT * FROM pingo_world_prof WHERE user_id=?').get(user); }
     const now = clock(), dt = Math.max(0, (now - (r.t || now)) / 1000), sec = online.has(user) ? dt : Math.min(dt, 900);
     const buffs = {}; for (const [k, until] of Object.entries(json(r.buffs, {}))) if (W.BUFFS[k] && until > now) buffs[k] = until;
-    const tools = { ...W.STARTER_TOOLS }; for (const [k, v] of Object.entries(json(r.tools, {}))) if (W.TOOLS[k]) tools[k] = clamp(Math.floor(v) || 1, 1, 4);
+    const tools = { ...W.STARTER_TOOLS }; for (const [k, v] of Object.entries(json(r.tools, {}))) if (W.TOOLS[k]) tools[k] = clamp(Math.floor(v) || 1, 1, 5);
     const skills = {}; for (const [k, v] of Object.entries(json(r.skills, {}))) if (W.SKILLS[k]) skills[k] = Math.max(0, Math.floor(v) || 0);
     return { bolotas: r.bolotas, hunger: clamp(r.hunger - sec * W.NEED_RATE.hunger * (1 - petB(user).fome), 0, 100), thirst: clamp(r.thirst - sec * W.NEED_RATE.thirst * (1 - petB(user).sede), 0, 100), tools, skills, buffs };
   };
@@ -299,11 +303,11 @@ async function createPingoWorld(db, house, areFriends, clock = Date.now) {
       const last = db.prepare('SELECT x,y FROM pingo_world_pos WHERE user_id=?').get(uid), spawn = mine?.plot != null ? W.doorStand(mine.plot, mine.level) : { x: 66 * W.TS, y: 60 * W.TS };
       { const p0 = loadProf(uid); saveProf(uid, p0); online.add(uid); }
       const col = colliderNow();
-      let sx = last?.x ?? spawn.x, sy = last?.y ?? spawn.y; if (col(sx, sy)) { sx = spawn.x; sy = spawn.y; }
+      let sx = last?.x ?? spawn.x, sy = last?.y ?? spawn.y; if (col(sx, sy, city.boatSea(city.equipped(uid)))) { sx = spawn.x; sy = spawn.y; }
       const P = { id: uid, veh: city.equipped(uid), x: sx, y: sy, f: 1, at: t0, name: house.nameOf(uid), look: { room: look.room, pet: look.pet }, race: null, fish: null, ch: chName, st: { trail: '', lantern: 1 } };
       ch.set(uid, P);
       const pub = p => ({ veh: p.veh || '', id: p.id, x: Math.round(p.x), y: Math.round(p.y), f: p.f, name: p.name, look: p.look, pets: eqKeys(p.id), trail: p.st?.trail || '', lantern: p.st?.lantern ?? 1 });
-      socket.emit('hello', { you: uid, now: clock(), channel: chName, me: pub(P), players: [...ch.values()].filter(p => p.id !== uid).map(pub), depleted: [...ready].filter(([, t]) => t > clock()).map(([id, t]) => ({ id, readyAt: t })), houses: allHouses(), fires: fireList(chName), lakes: lakeSnap(), weather: adm.weather() || W.weatherAt(clock()), admin: adm.isAdmin(uid), over: adm.snapshot(), state: houseState(uid), best: db.prepare('SELECT ms FROM pingo_world_best WHERE user_id=? AND key=?').get(uid, 'corrida')?.ms ?? null });
+      socket.emit('hello', { you: uid, now: clock(), channel: chName, me: pub(P), players: [...ch.values()].filter(p => p.id !== uid).map(pub), depleted: [...ready].filter(([, t]) => t > clock()).map(([id, t]) => ({ id, readyAt: t })), houses: allHouses(), portals: db.prepare('SELECT * FROM pingo_world_portal').all().map(r => ({ id: r.id, uid: r.user_id, x: r.x, y: r.y, name: r.name })), fires: fireList(chName), lakes: lakeSnap(), weather: adm.weather() || W.weatherAt(clock()), admin: adm.isAdmin(uid), over: adm.snapshot(), state: houseState(uid), best: db.prepare('SELECT ms FROM pingo_world_best WHERE user_id=? AND key=?').get(uid, 'corrida')?.ms ?? null });
       socket.to(chName).emit('p:join', pub(P));
       try { const u = bottleLists(uid).unseen; if (u) socket.emit('bottle:reply', { n: u }); } catch { /* sem correio */ }
       try { const own = ownHouse(uid), u = own ? wallUnseen(own) : 0; if (u) socket.emit('wall:new', { n: u }); } catch { /* sem mural */ }
@@ -319,7 +323,7 @@ async function createPingoWorld(db, house, areFriends, clock = Date.now) {
         if (!P.mulAt || t - P.mulAt > 4000) { P.mulAt = t; P.mul = speedMul(loadProf(uid)) * adm.speedMul(uid) * (1 + .02 * attrOf(uid).spd + petB(uid).vel) * city.speedMul(P.veh); }
         P.cr = Math.min(W.SPEED * 1.3 * P.mul + 8, (P.cr ?? 12) + W.SPEED * 1.3 * P.mul * clamp((t - seen) / 1000, 0, 2));
         const dist = Math.hypot(x - P.x, y - P.y);
-        if (dist > P.cr + 2 || colliderNow()(x, y)) return socket.emit('fix', { x: P.x, y: P.y });
+        if (dist > P.cr + 2 || colliderNow()(x, y, city.boatSea(P.veh))) return socket.emit('fix', { x: P.x, y: P.y });
         P.cr = Math.max(0, P.cr - dist);
         P.x = x; P.y = y; P.f = d.f === -1 ? -1 : 1; P.at = t;
         socket.volatile.to(chName).emit('p', { id: uid, x: Math.round(x), y: Math.round(y), f: P.f });
@@ -472,7 +476,7 @@ async function createPingoWorld(db, house, areFriends, clock = Date.now) {
         if (now - (P.hitAt || 0) < W.COMBAT.cd * .8) return safe(ack, { ok: true, slow: true }); P.hitAt = now;
         const p = loadProf(uid), tool = String(d?.tool || ''), tier = p.tools[tool] || 1, lvl = W.skillLevel(p.skills.combate || 0), pb = petB(uid);
         let dmg = W.weaponDmg(W.WEAPON[tool] ? tool : '', tier) * (1 + .04 * lvl) * (1 + (pb.cacada || 0) * .5), crit = api.rnd() < .12; if (crit) dmg *= 1.6; dmg = Math.max(1, Math.round(dmg));
-        let s = foeHp.get(a.id); if (!s || now - s.at > 14000) { s = { hp: F.hp, at: now, by: new Map() }; foeHp.set(a.id, s); }
+        let s = foeHp.get(a.id); if (!s || now - s.at > (F.boss ? 90000 : 14000)) { s = { hp: F.hp, at: now, by: new Map() }; foeHp.set(a.id, s); }
         s.hp -= dmg; s.at = now; s.by.set(uid, (s.by.get(uid) || 0) + dmg);
         if (s.hp > 0) { ns.emit('foe:hp', { id: a.id, hp: s.hp, max: F.hp }); return safe(ack, { ok: true, dmg, crit, hp: s.hp, max: F.hp }); }
         // derrotado: quem bateu recebe XP; quem deu o último golpe leva os itens e as Bolotas
@@ -490,7 +494,7 @@ async function createPingoWorld(db, house, areFriends, clock = Date.now) {
         const c = foeCheck(d?.id); if (c.error) return safe(ack, { error: c.error }); const { def, F, now } = c;
         if (now - (P.touchAt || 0) < W.COMBAT.touchCd * .8) return safe(ack, { ok: true, slow: true }); P.touchAt = now;
         const h = hpGet(uid), p = loadProf(uid), lvl = W.skillLevel(p.skills.combate || 0), pb = petB(uid);
-        const dmg = Math.max(1, Math.round(F.atk * (.85 + api.rnd() * .3) * (1 - Math.min(.5, lvl * .02)) * (1 - Math.min(.35, (pb.escudo || 0)))));
+        const dmg = Math.max(1, Math.round(F.atk * (F.boss && d?.sp ? 1.7 : 1) * (.85 + api.rnd() * .3) * (1 - Math.min(.5, lvl * .02)) * (1 - Math.min(.35, (pb.escudo || 0)))));
         const left = h.hp - dmg;
         if (left > 0) { hpSave(uid, left, now); return safe(ack, { ok: true, dmg, prof: profOut(uid) }); }
         const r = respawnMe(); safe(ack, { ok: true, dmg, dead: true, by: def.name, x: r.x, y: r.y, loss: r.loss, prof: profOut(uid) });
@@ -572,10 +576,50 @@ async function createPingoWorld(db, house, areFriends, clock = Date.now) {
       // perto de um prop (bancada, fogão, barraca)?
       const nearProp = (pred, pad = 2.2) => world.props.find(q => pred(q) && P.x >= (q.x - pad) * W.TS && P.x <= (q.x + q.w + pad) * W.TS && P.y >= (q.y - pad) * W.TS && P.y <= (q.y + q.h + pad) * W.TS);
       city.bind(socket, { uid, P, rate, safe, chName, world, profOut }); // Cidade Aurora: empregos, terrenos, veículos, carrinho de venda
+      /* ───── lote 7: passagens (cavernas, interiores), portais e regiões descobertas ───── */
+      const portalsOf = u => db.prepare('SELECT id, x, y, name FROM pingo_world_portal WHERE user_id=? ORDER BY id').all(u);
+      const portalOut = r => ({ id: r.id, uid: r.user_id, x: r.x, y: r.y, name: r.name });
+      const teleport = (x, y) => { P.x = x; P.y = y; P.cr = 0; P.mulAt = 0; P.seen = clock(); if (P.fish) cancelFish('Você foi para outro lugar.'); P.race = null; socket.to(chName).emit('p', { id: uid, x: Math.round(x), y: Math.round(y), f: P.f }); };
+      socket.on('warp', (d, ack) => {
+        if (!rate('warp', 2)) return safe(ack, { error: 'Calma!' });
+        const p = world.warps.get(String(d?.id || '')); if (!p) return safe(ack, { error: 'Essa passagem não existe.' });
+        if (!nearProp(q => q === p, 2.6)) return safe(ack, { error: 'Chegue mais perto da passagem.' });
+        if (p.need?.item && !((inv(uid)[p.need.item] || 0) > 0)) return safe(ack, { error: p.need.text || 'Falta alguma coisa para passar.' });
+        const t = X.warpTarget(world, p.warp); if (!t || colliderNow()(t.x, t.y)) return safe(ack, { error: 'A passagem está bloqueada.' });
+        teleport(t.x, t.y); safe(ack, { ok: true, x: t.x, y: t.y, reg: t.reg });
+      });
+      socket.on('reg:seen', (d, ack) => { const i = Math.floor(d?.i); if (!(i >= 0 && i < W.NREG) || W.regionIdx(Math.floor(P.x / W.TS), Math.floor(P.y / W.TS)) !== i) return safe(ack, { error: 'Região errada.' }); if (!coll(uid)['reg:' + i]) addColl(uid, 'reg:' + i); safe(ack, { ok: true }); });
+      socket.on('portal:list', (d, ack) => safe(ack, { ok: true, mine: portalsOf(uid), all: db.prepare('SELECT * FROM pingo_world_portal').all().map(portalOut) }));
+      socket.on('portal:place', (d, ack) => {
+        if (!rate('portal', 2)) return safe(ack, { error: 'Calma!' });
+        const name = String(d?.name || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, X.PORTAL.nameMax) || 'Portal';
+        if (W.layerOf(W.regionIdx(Math.floor(P.x / W.TS), Math.floor(P.y / W.TS))) === 'room') return safe(ack, { error: 'Não dá para colocar portal dentro de um prédio.' });
+        if (portalsOf(uid).length >= X.PORTAL.max) return safe(ack, { error: `Você já tem ${X.PORTAL.max} portais. Recolha um antes.` });
+        if (colliderNow()(P.x, P.y)) return safe(ack, { error: 'Coloque o portal em chão firme.' });
+        if (db.prepare('SELECT COUNT(*) n FROM pingo_world_portal WHERE ABS(x-?)<40 AND ABS(y-?)<40').get(P.x, P.y).n) return safe(ack, { error: 'Já tem um portal aqui perto.' });
+        let row; try { tx(() => { take(uid, { portal: 1 }); const id = db.prepare('INSERT INTO pingo_world_portal(user_id,x,y,name,at) VALUES(?,?,?,?,?)').run(uid, P.x, P.y, name, clock()).lastInsertRowid; row = db.prepare('SELECT * FROM pingo_world_portal WHERE id=?').get(Number(id)); }); } catch (e) { return safe(ack, { error: e.message }); }
+        ns.emit('portal:upd', { add: portalOut(row) }); safe(ack, { ok: true, mine: portalsOf(uid), inv: inv(uid), prof: profOut(uid) });
+      });
+      socket.on('portal:remove', (d, ack) => {
+        if (!rate('portal', 2)) return safe(ack, { error: 'Calma!' });
+        const r = db.prepare('SELECT * FROM pingo_world_portal WHERE id=? AND user_id=?').get(Math.floor(d?.id), uid); if (!r) return safe(ack, { error: 'Esse portal não é seu.' });
+        if (Math.hypot(P.x - r.x, P.y - r.y) > X.PORTAL.near + 12) return safe(ack, { error: 'Chegue perto do portal para recolher.' });
+        tx(() => { db.prepare('DELETE FROM pingo_world_portal WHERE id=?').run(r.id); give(uid, { portal: 1 }); });
+        ns.emit('portal:upd', { del: r.id }); safe(ack, { ok: true, mine: portalsOf(uid), inv: inv(uid), prof: profOut(uid) });
+      });
+      socket.on('portal:use', (d, ack) => {
+        if (!rate('portal', 2)) return safe(ack, { error: 'Calma!' });
+        const mine = portalsOf(uid), from = mine.find(p => p.id === Math.floor(d?.from)); if (!from) return safe(ack, { error: 'Use um dos seus portais.' });
+        if (Math.hypot(P.x - from.x, P.y - from.y) > X.PORTAL.near + 12) return safe(ack, { error: 'Chegue perto do portal.' });
+        let to = null; if (d?.to === 'casa') to = spawnOf(uid); else { const q = mine.find(p => p.id === Math.floor(d?.to)); if (q) to = { x: q.x, y: q.y + 20 }; }
+        if (!to || from.id === Math.floor(d?.to)) return safe(ack, { error: 'Escolha outro portal de destino.' });
+        if (colliderNow()(to.x, to.y)) to = { x: to.x, y: to.y - 20 };
+        teleport(to.x, to.y); safe(ack, { ok: true, x: to.x, y: to.y });
+      });
       socket.on('craft', (d, ack) => {
         if (!rate('craft', 3)) return safe(ack, { error: 'Calma!' });
         const r = W.RECIPES.find(x => x.id === d?.id); if (!r) return safe(ack, { error: 'Receita desconhecida.' });
-        if (!nearProp(q => q.k === r.at)) return safe(ack, { error: r.at === 'bancada' ? 'Vá até a bancada de trabalho da praça.' : 'Vá até o fogão da praça.' });
+        if (!nearProp(q => q.k === r.at) && !(r.at === 'bancada' && (inv(uid).bancadap || 0) > 0)) return safe(ack, { error: r.at === 'bancada' ? 'Vá até uma bancada de trabalho (ou fabrique uma Bancada portátil).' : 'Vá até um fogão.' });
         const n = clamp(Math.floor(d?.n) || 1, 1, 10), cost = Object.fromEntries(Object.entries(r.cost).map(([k, v]) => [k, v * n])), out = Object.fromEntries(Object.entries(r.give).map(([k, v]) => [k, v * n]));
         const p = loadProf(uid); let up = null;
         if (r.lvl && W.skillLevel(p.skills[r.skill] || 0) < r.lvl) return safe(ack, { error: `Essa peça exige nível ${r.lvl} em ${W.SKILLS[r.skill]?.[0] || r.skill}.` });
@@ -585,8 +629,8 @@ async function createPingoWorld(db, house, areFriends, clock = Date.now) {
       socket.on('tool:up', (d, ack) => {
         if (!rate('toolup', 2)) return safe(ack, { error: 'Calma!' });
         const k = String(d?.tool || ''), def = W.TOOLS[k]; if (!def) return safe(ack, { error: 'Ferramenta desconhecida.' });
-        if (!nearProp(q => q.k === 'bancada')) return safe(ack, { error: 'Vá até a bancada de trabalho da praça.' });
-        const p = loadProf(uid), next = (p.tools[k] || 1) + 1; if (next > 4) return safe(ack, { error: 'Essa ferramenta já está no máximo.' });
+        if (!nearProp(q => q.k === 'bancada') && !((inv(uid).bancadap || 0) > 0)) return safe(ack, { error: 'Vá até uma bancada de trabalho (ou use a Bancada portátil).' });
+        const p = loadProf(uid), next = (p.tools[k] || 1) + 1; if (next > 5 || !def.cost[next]) return safe(ack, { error: 'Essa ferramenta já está no máximo.' });
         try { tx(() => { take(uid, def.cost[next]); p.tools[k] = next; const up = addXp(p, 'artesanato', 10 * next); saveProf(uid, p); }); } catch (e) { return safe(ack, { error: e.message }); }
         safe(ack, { ok: true, tool: k, tier: next, inv: inv(uid), prof: profOut(uid) });
       });

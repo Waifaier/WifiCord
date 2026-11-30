@@ -367,6 +367,17 @@ const MON = {
 const TABLE = { ...QUAD, ...MON, ...BIRD, ...BUG, ...CRAB, ...REP, ...SHELL };
 const PETART = { ...QUAD, ...BIRD, ...REP, ...SHELL, ...PET };
 const AIR = new Set(['borboleta', 'libelula', 'morcego', 'fantasma']);
+// lote 7: bichos e chefões novos reaproveitam o desenho de um bicho que já existe, maiores (escala inteira, pixels grossos)
+// e com outra cor (mantém a luz e a sombra: troca só o tom). Olhos, contornos e brancos ficam como estão.
+const hsl = h => { const [r, g, b] = hexRgb(h).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; if (mx === mn) return [0, 0, l]; const d = mx - mn, s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); let hh = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [hh / 6, s, l]; };
+const rgbOf = (h, s, l) => { const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return '#' + [f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, '0')).join(''); };
+export function aliasArt(id, baseId, o = {}) {
+  const base = TABLE[baseId]; if (!base || TABLE[id]) return;
+  const sc = Math.max(1, Math.round(o.sc || 1)), A = o.col ? hsl(o.col) : null, B = o.acc ? hsl(o.acc) : null, memo = new Map();
+  const tint = col => { if (!A || typeof col !== 'string' || col[0] !== '#') return col; let v = memo.get(col); if (v) return v; const [h, s, l] = hsl(col); v = s < .12 || l < .12 || l > .93 ? col : rgbOf((s > .6 && B ? B : A)[0], Math.max(.2, (s > .6 && B ? B : A)[1] * .9), l); memo.set(col, v); return v; };
+  TABLE[id] = (S, X) => { const W2 = { sx: (lx, w) => S.sx(lx * sc, w * sc), r: (lx, ly, w, h, col, o2) => S.r(lx * sc, ly * sc, w * sc, h * sc, tint(col), o2), px: (lx, ly, col) => S.r(lx * sc, ly * sc, sc, sc, tint(col), 0) }; const out = base(W2, X) || { top: 14, hx: 0 }; return { top: (out.top ?? 14) * sc, hx: (out.hx ?? 0) * sc }; };
+  if (AIR.has(baseId)) AIR.add(id); if (SHY.has(baseId)) SHY.add(id);
+}
 
 export function drawAnimal(c, def, st, t, seed = 0) {
   const draw = TABLE[def.id]; if (!draw) return;

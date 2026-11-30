@@ -20,6 +20,7 @@ function createCity(env) {
   const vehIds = uid => { const have = inv(uid); return Object.keys(C.VEH).filter(id => (have[C.vehItem(id)] || 0) > 0); };
   const equipped = uid => { const v = st(uid).veh; return v && C.VEH[v] && vehIds(uid).includes(v) ? v : ''; };
   const speedMul = veh => (veh && C.VEH[veh] ? C.VEH[veh].mul : 1);
+  const boatSea = veh => (veh && C.VEH[veh]?.kind === 'boat' ? C.VEH[veh].sea || 1 : 0); // barco: 1 = água rasa, 2 = também mar fundo
 
   /* ───── terrenos ───── */
   const lotRow = lot => db.prepare('SELECT * FROM pingo_city_lot WHERE lot=?').get(lot);
@@ -53,6 +54,8 @@ function createCity(env) {
       if (b) { const q = world.props.find(p => p.k === 'predio' && p.bld === at); return q ? { x: (q.x + 3) * W.TS, y: (q.y + q.h + .6) * W.TS } : null; }
       const q = world.props.find(p => p.shop === at); return q ? { x: (q.x + 2) * W.TS, y: (q.y + 1.5) * W.TS } : null;
     };
+    // trabalhar: na porta do prédio ou lá dentro, no balcão (interiores do lote 7)
+    const atWork = (at, rad) => { const dr = door(at); if (dr && Math.hypot(P.x - dr.x, P.y - dr.y) <= rad * W.TS) return true; const q = world.props.find(p => p.k === 'movel' && p.m === 'balcao' && p.bld === at); return !!q && Math.hypot(P.x - (q.x + q.w / 2) * W.TS, P.y - (q.y + 1.6) * W.TS) <= (rad + 1.5) * W.TS; };
     const lotCenter = lot => { const l = C.LOTS[lot], q = world.props.find(p => p.k === 'lote' && p.lot === lot); const ox = q ? q.x - l.x : 0, oy = q ? q.y - l.y : 0; return { x: (ox + l.x + l.w / 2) * W.TS, y: (oy + l.y + l.h / 2) * W.TS }; };
     const nearLot = lot => { const p = lotCenter(lot); return Math.hypot(P.x - p.x, P.y - p.y) <= 5.2 * W.TS; };
     const lotNo = v => { const n = Math.floor(Number(v)); return n >= 0 && n < C.LOTS.length ? n : -1; };
@@ -64,7 +67,7 @@ function createCity(env) {
     socket.on('work:start', (d, ack) => {
       if (!rate('wk', 3)) return safe(ack, { error: 'Calma!' });
       const j = C.jobOf(String(d?.job || '')); if (!j) return safe(ack, { error: 'Esse emprego não existe.' });
-      const dr = door(j.at); if (!dr || Math.hypot(P.x - dr.x, P.y - dr.y) > 3.2 * W.TS) return safe(ack, { error: 'Vá até a porta do estabelecimento para trabalhar.' });
+      if (!atWork(j.at, 3.2)) return safe(ack, { error: 'Vá até a porta do estabelecimento (ou entre e vá até o balcão) para trabalhar.' });
       const tot = totalShifts(uid); if (tot < j.req) return safe(ack, { error: `Esse cargo exige ${j.req} turnos de experiência no total (você tem ${tot}).` });
       if (j.needVeh) { const v = equipped(uid); if (!v || C.VEH[v].kind !== j.needVeh) return safe(ack, { error: 'Para esse emprego você precisa de um veículo equipado.' }); }
       const t = clock(), cd = (lastDone.get(j.id) || 0) + C.WORK.cd * 1000 - t; if (cd > 0) return safe(ack, { error: `Descanse ${Math.ceil(cd / 1000)} s antes do próximo turno.` });
@@ -78,7 +81,7 @@ function createCity(env) {
       if (!j) return safe(ack, { error: 'Esse emprego não existe.' });
       if (el < j.secs * 1000 * .6) return safe(ack, { error: 'Rápido demais! Faça o turno com calma.' });
       if (el > C.WORK.maxSecs * 1000) return safe(ack, { error: 'O turno demorou demais e foi cancelado.' });
-      const dr = door(j.at); if (!dr || Math.hypot(P.x - dr.x, P.y - dr.y) > 4.2 * W.TS) return safe(ack, { error: 'Você saiu do local de trabalho.' });
+      if (!atWork(j.at, 4.2)) return safe(ack, { error: 'Você saiu do local de trabalho.' });
       const score = clamp(Number(d?.score) || 0, 0, 1), n = workN(uid)[j.id] || 0, rank = W.careerOf(n), a = recent(uid), over = a.length >= C.WORK.hourCap;
       let bonus = petB(uid).salario || 0; if (j.needVeh) { const v = equipped(uid); if (v) bonus += (C.VEH[v].mul - 1) * .4; }
       let pay = C.payOf(j, score, rank.mul, bonus); if (over) pay = Math.max(1, Math.round(pay * C.WORK.overMul));
@@ -149,7 +152,10 @@ function createCity(env) {
     /* veículos */
     socket.on('veh:equip', (d, ack) => {
       if (!rate('veh', 3)) return safe(ack, { error: 'Calma!' });
-      const id = String(d?.veh || ''); if (id === '') { db.prepare('UPDATE pingo_city_state SET veh=? WHERE user_id=?').run('', uid); st(uid); P.veh = ''; P.mulAt = 0; ns.to(chName).emit('p:veh', { id: uid, veh: '' }); return safe(ack, { ok: true, veh: '' }); }
+      const id = String(d?.veh || '');
+      { // no meio da água só dá para trocar por outro barco que aguente aquela água
+        const tx = Math.floor(P.x / W.TS), ty = Math.floor(P.y / W.TS), need = W.BOAT_WATER[world.g[ty * W.MW + tx]] || 0;
+        if (need && boatSea(id) < need) return safe(ack, { error: 'Você está na água! Volte para a terra antes de guardar ou trocar o barco.' }); } if (id === '') { db.prepare('UPDATE pingo_city_state SET veh=? WHERE user_id=?').run('', uid); st(uid); P.veh = ''; P.mulAt = 0; ns.to(chName).emit('p:veh', { id: uid, veh: '' }); return safe(ack, { ok: true, veh: '' }); }
       if (!C.VEH[id] || !vehIds(uid).includes(id)) return safe(ack, { error: 'Você não tem esse veículo. Fabrique na bancada da Cidade Aurora.' });
       st(uid); db.prepare('UPDATE pingo_city_state SET veh=? WHERE user_id=?').run(id, uid); P.veh = id; P.mulAt = 0; ns.to(chName).emit('p:veh', { id: uid, veh: id }); safe(ack, { ok: true, veh: id });
     });
@@ -169,7 +175,7 @@ function createCity(env) {
     });
   }
 
-  return { bind, out, equipped, speedMul, lotOut, allLots };
+  return { bind, out, equipped, speedMul, boatSea, lotOut, allLots };
 }
 
 module.exports = { createCity };

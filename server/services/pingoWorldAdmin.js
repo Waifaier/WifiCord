@@ -56,7 +56,7 @@ function create(c) {
     return { x: 66 * W.TS, y: 60 * W.TS };
   };
   const randomSpot = () => { for (let i = 0; i < 300; i++) { const tx = 4 + Math.floor(Math.random() * (W.MW - 8)), ty = 4 + Math.floor(Math.random() * (W.MH - 8)), x = (tx + .5) * W.TS, y = (ty + .5) * W.TS; if (!collider()(x, y)) return { x, y }; } return freeSpot(66, 60); };
-  const regionSpot = r => freeSpot((r % 3) * W.RW + Math.floor(W.RW / 2), Math.floor(r / 3) * W.RH + Math.floor(W.RH / 2));
+  const regionSpot = r => { const o = W.regOrigin(r); return freeSpot(o.x + Math.floor(W.RW / 2), o.y + Math.floor(W.RH / 2)); };
 
   /* ───── catálogo de ações ───── */
   const ACTIONS = [];

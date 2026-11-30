@@ -2,10 +2,12 @@
 // que se encaixam (grama, caminho, areia, água, floresta), árvores e pedras com luz e sombra de pixel, casas
 // de cinco jeitos diferentes e a fonte de texto também é de pixel. O chão vira imagens grandes guardadas em
 // cache; coisas altas (árvores, postes, casas) entram na fila de desenho junto com os Pingos.
-import { TS, MW, MH, RW, RH, NREG, T, NODE, hash, PAL, houseBody, CELL, PLOTS, DECOS, REGIONS, regionIdx, NPC_LOOK } from '../shared/world.mjs?v=20261213-veiculo2';
+import { TS, MW, MH, RW, RH, NREG, T, NODE, hash, PAL, houseBody, CELL, PLOTS, DECOS, REGIONS, regionIdx, NPC_LOOK } from '../shared/world.mjs?v=20261201-mares7';
 import { Layer, M, ramp, mix, lighten, darken, drawText, drawTextCentered, textWidth } from './pixel.mjs?v=20261118-pixel1';
 import { drawPixelPingo } from './pingo-pixel.mjs?v=20261118-pixel1';
-import { hasDecoArt, drawDecoNew, drawHousePath, drawPorch, drawStringLights } from './city-art.mjs?v=20261213-veiculo2';
+import { hasDecoArt, drawDecoNew, drawHousePath, drawPorch, drawStringLights } from './city-art.mjs?v=20261201-mares7';
+import { X_CLS, BASE_X, tileX, treeX, drawPropX, drawNodeX, buildingX } from './world-art-x.mjs?v=20261201-mares7';
+import { regOrigin } from '../shared/world.mjs?v=20261201-mares7';
 
 const r = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x | 0, y | 0, w | 0, h | 0); };
 const C = {
@@ -28,7 +30,9 @@ const sparkle = (L, x, y, col) => { L.set(x, y, col); };
 
 /* ═════════ chão ═════════ */
 const CLS = []; for (const [t, k] of [[T.G, 'g'], [T.TR, 'g'], [T.R, 'g'], [T.F, 'g'], [T.D, 'd'], [T.P, 'p'], [T.S, 's'], [T.W, 'w'], [T.B, 'b'], [T.M, 'm'], [T.C, 'c'], [T.Z, 'z'], [T.U, 'u'], [T.N, 'n'], [T.I, 'i'], [T.Y, 'y'], [T.Q, 'q'], [T.L, 'l']]) CLS[t] = k;
+for (const [t, k] of Object.entries(X_CLS)) CLS[+t] = k; // chãos do lote 7
 const clsOf = t => CLS[t] || 'g';
+const TALL_X = new Set(['farol', 'girassolgigante', 'moinho', 'cogugigante', 'cristalluz', 'tumulo', 'colmeiax', 'altar', 'bigorna', 'predioX', 'redemoinho', 'movel']); // desenhados na fila (por cima/por baixo do Pingo)
 const REG_BASE = ['g', 'g', 'w', 'd', 'q', 'n', 'y', 'm', 'g'], NB4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 // o chão "embaixo" de árvores, pedras e cercas: na Vila é grama; nas outras regiões copia o vizinho mais próximo
 function groundCls(world, x, y) {
@@ -36,7 +40,7 @@ function groundCls(world, x, y) {
   const t = world.g[y * MW + x]; if (t !== T.TR && t !== T.R && t !== T.F) return clsOf(t);
   const idx = regionIdx(x, y); if (idx === 0) return 'g';
   for (const [dx, dy] of NB4) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= MW || Y >= MH) continue; const u = world.g[Y * MW + X]; if (u !== T.TR && u !== T.R && u !== T.F && u !== T.C && u !== T.W && u !== T.B) return clsOf(u); }
-  return REG_BASE[idx];
+  return REG_BASE[idx] ?? BASE_X[idx] ?? 'g';
 }
 const RANK = { s: 1, q: 2, g: 3, d: 4, y: 5, n: 6, l: 7 }, EDGE = { n: ['#f6faff', '#d3e3f4'], q: ['#e8b97a', '#d1a064'], y: ['#5d6b41', '#46552f'], l: ['#8a5a3c', '#6e4528'], d: ['#3d8a45', '#2f7239'] };
 function fringe(c, px, py, x, y, me, n, s, w, e) { // franja irregular do vizinho "mais forte" invadindo este quadradinho (mistura de biomas)
@@ -52,7 +56,8 @@ function grassPix(c, px, py, h, c1, c2, c3, cl) {
 function tile(c, world, x, y, px, py) {
   const t = world.g[y * MW + x], k = groundCls(world, x, y), K = (a, b) => groundCls(world, a, b);
   const n = K(x, y - 1), s = K(x, y + 1), w = K(x - 1, y), e = K(x + 1, y), h = hash(x, y), h2 = hash(x, y, 7), h3 = hash(x, y, 13);
-  const solid = q => q !== 'w' && q !== 'b', reg = regionIdx(x, y);
+  const solid = q => q !== 'w' && q !== 'b' && q !== 'o' && q !== 'co', reg = regionIdx(x, y);
+  if (tileX(c, k, x, y, px, py, n, s, w, e, h, h2, h3)) return;
   switch (k) {
     case 'g': {
       grassPix(c, px, py, h, C.g1, C.g2, C.g3, C.gl);
@@ -197,14 +202,14 @@ function treeSprite(kind) { // 'r' redonda, 'p' pinheiro, 'f' com frutas, 't' to
     L.outline({ k: .5 });
   });
 }
-export function drawTree(c, px, py, kind = 'r') { const s = treeSprite(kind); const sx = px + 8 - 20, sy = py + 16 - 50; // pé do tronco no fundo do quadradinho
+export function drawTree(c, px, py, kind = 'r') { const s = treeX(kind) || treeSprite(kind); const sx = px + 8 - 20, sy = py + 16 - 50; // pé do tronco no fundo do quadradinho
   c.drawImage(s, sx, sy); }
 const treeKind = (x, y, dark) => { const h = hash(x, y, 3); return dark ? (h < .55 ? 'p' : h > .93 ? 'f' : 'r') : (h > .86 ? 'f' : h < .15 ? 'p' : 'r'); };
 function kindAt(world, x, y) { // que árvore nasce neste quadradinho: depende da região
   const tr = REGIONS[Math.max(0, regionIdx(x, y))].tree, h = hash(x, y, 3);
   if (tr === 'v') return treeKind(x, y, clsOf(world.at(x, y - 1)) === 'd' || clsOf(world.at(x - 1, y)) === 'd' || clsOf(world.at(x + 1, y)) === 'd');
   if (tr === 'dark') return h < .66 ? 'p' : h > .95 ? 'f' : 'r';
-  return { palm: 'palm', cactus: h < .5 ? 'cactus' : 'cactusb', snow: 's', swamp: 'swamp', autumn: h < .8 ? 'a' : 'f' }[tr] || 'r';
+  return { palm: 'palm', cactus: h < .5 ? 'cactus' : 'cactusb', snow: 's', swamp: 'swamp', autumn: h < .8 ? 'a' : 'f', magic: h < .55 ? 'magic' : 'p', jungle: h < .7 ? 'jungle' : 'palm', dead: 'dead', sunflower: 'sunflower', cave: 'cave' }[tr] || 'r';
 }
 function palmSprite(L, nuts) {
   const m = () => M(40, 52), tr = m(); for (let y = 49; y >= 19; y--) { const t = (49 - y) / 30, x = Math.round(17 + t * 6 + Math.sin(t * 3.2) * 1.6), w = y > 43 ? 5 : 3; tr.rect(x - (w >> 1), y, w, 1); }
@@ -436,6 +441,7 @@ const SHOP_LOOK = {
   aurora6: { c: '#d0902a', d: '#9a6a18', l: '#f0c878', goods: ['#c46a4a', '#d29c60', '#aeb6cf', '#ffb347'], top: ['#c46a4a', '#aeb6cf'] },
 };
 function drawProp(c, p, px, py) {
+  if (TALL_X.has(p.k)) return; if (drawPropX(c, p, px, py)) return;
   if (p.k === 'predio' || p.k === 'lote') return; // a cidade desenha os prédios e terrenos como objetos próprios
   if (p.k === 'fonte') c.drawImage(sprite('fonte-grande', 72, 80, L => {
     const m = () => M(72, 80);
@@ -499,15 +505,17 @@ function drawProp(c, p, px, py) {
 const tallDone = new Set(), tallByRow = new Map();
 export function buildTall(world, idx = 0) { // a lista de coisas altas de cada região é montada só quando a região nasce
   if (tallDone.has(idx)) return; tallDone.add(idx);
-  const x0 = (idx % 3) * RW, y0 = Math.floor(idx / 3) * RH, add = (y, t) => { let row = tallByRow.get(y); if (!row) tallByRow.set(y, row = []); row.push(t); };
+  const { x: x0, y: y0 } = regOrigin(idx), add = (y, t) => { let row = tallByRow.get(y); if (!row) tallByRow.set(y, row = []); row.push(t); };
   for (let y = y0; y < y0 + RH; y++) for (let x = x0; x < x0 + RW; x++) if (world.g[y * MW + x] === T.TR) add(y, { x, y, k: T.TR, kind: kindAt(world, x, y) });
   if (idx === 0) for (const d of DECOR) if (d.tall) add(d.y, { x: d.x, y: d.y, k: 'lamp', kind: 'lamp' });
   for (const p of world.props) if (p.k === 'poste' && regionIdx(p.x, p.y) === idx) add(p.y, { x: p.x, y: p.y, k: 'lamp', kind: 'lamp' });
+  for (const p of world.props) if (TALL_X.has(p.k) && regionIdx(p.x, p.y) === idx) add(p.y + p.h - 1, { x: p.x, y: p.y + p.h - 1, k: 'prop', kind: 'prop', p });
 }
 export function tallInView(camX, camY, VW, VH, out) {
   const y0 = Math.floor(camY / TS) - 1, y1 = Math.ceil((camY + VH) / TS) + 4, x0 = Math.floor(camX / TS) - 3, x1 = Math.ceil((camX + VW) / TS) + 3;
-  for (let y = Math.max(0, y0); y <= Math.min(MH - 1, y1); y++) { const row = tallByRow.get(y); if (row) for (const t of row) if (t.x >= x0 && t.x <= x1) out.push({ y: (t.y + 1) * TS, fn: c => t.kind === 'lamp' ? c.drawImage(lampSprite(), t.x * TS, t.y * TS - 24) : drawTree(c, t.x * TS, t.y * TS, t.kind) }); }
+  for (let y = Math.max(0, y0); y <= Math.min(MH - 1, y1); y++) { const row = tallByRow.get(y); if (row) for (const t of row) if (t.x >= x0 && t.x <= x1) out.push({ y: (t.y + 1) * TS, fn: c => t.kind === 'lamp' ? c.drawImage(lampSprite(), t.x * TS, t.y * TS - 24) : t.kind === 'prop' ? drawTallProp(c, t.p) : drawTree(c, t.x * TS, t.y * TS, t.kind) }); }
 }
+function drawTallProp(c, p) { if (p.k === 'predioX') { const b = buildingX(p); c.drawImage(b, p.x * TS, (p.y + p.h) * TS - b.height); return; } drawPropX(c, p, p.x * TS, p.y * TS, performance.now() / 1000); }
 // brilho da água e das flores, a cada quadro
 export function waterFx(c, world, camX, camY, VW, VH, t) {
   const x0 = Math.max(0, Math.floor(camX / TS)), x1 = Math.min(MW - 1, Math.ceil((camX + VW) / TS)), y0 = Math.max(0, Math.floor(camY / TS)), y1 = Math.min(MH - 1, Math.ceil((camY + VH) / TS));
@@ -534,6 +542,7 @@ function nestSprite(ready) { return sprite('nest' + ready, 22, 14, L => { L.fill
 function wheatSprite(ready, id) { return sprite('wheat' + ready + (id % 3), 24, 22, L => { for (let i = 0; i < 6; i++) { const x = 3 + i * 3 + ((id + i) % 2), h = ready ? 14 + ((id * 7 + i * 3) % 6) : 5; L.rect(x, 21 - h, 1, h, ready ? '#c9a83a' : '#8a9a48'); if (ready) { L.rect(x - 1, 21 - h - 4, 3, 5, '#f0c95a'); L.set(x, 21 - h - 4, '#ffe9a0'); L.set(x - 1, 21 - h - 2, '#d9ac3c'); L.set(x + 1, 21 - h, '#d9ac3c'); } } L.outline({ k: .55 }); }); }
 function sunflowerSprite(ready) { return sprite('sunf' + ready, 24, 30, L => { L.rect(11, 12, 2, 17, '#3f8a3d'); L.fill(M(24, 30).poly([[12, 22], [19, 18], [18, 23]]).poly([[11, 25], [4, 21], [6, 26]]), '#4fa047'); if (ready) { for (let a = 0; a < 12; a++) L.fill(M(24, 30).disc(12 + Math.cos(a * .52) * 6, 8 + Math.sin(a * .52) * 6, 2.4), '#ffd54a'); L.fill(M(24, 30).disc(12, 8, 4.2), '#6e4528'); L.set(11, 7, '#9a6a3a'); L.set(13, 9, '#9a6a3a'); } else { L.fill(M(24, 30).disc(12, 10, 3), '#6a9a48'); } L.outline({ k: .5 }); }); }
 export function drawNode(c, n, ready, t) {
+  if (drawNodeX(c, n, ready, t)) return;
   const px = n.x * TS, py = n.y * TS;
   switch (n.type) {
     case 'coqueiro': drawTree(c, px, py, ready ? 'palmc' : 'palm'); break;

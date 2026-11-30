@@ -2,10 +2,15 @@
 // e pelo navegador (que só desenha e prevê o andar). O mapa é gerado sempre igual a partir de uma semente.
 export const HOOKS = {}; // módulos extras (shared/city.mjs) se encaixam aqui
 const RW0 = 128, RH0 = 96;
-export const TS = 16, MW = 384, MH = 384, SPEED = 96; // px por segundo (o mundo todo: 3×3 regiões de 128×96)
+export const TS = 16, MW = 896, MH = 960, SPEED = 96; // px por segundo (o mundo todo: grade de 7×10 regiões de 128×96; ver REG_POS)
 // tipos de chão
-export const T = { G: 0, P: 1, W: 2, S: 3, TR: 4, R: 5, B: 6, F: 7, D: 8, M: 9, C: 10, Z: 11, U: 12, N: 13, I: 14, Y: 15, Q: 16, L: 17 }; // N neve, I gelo, Y lama, Q areia vermelha, L terra lavrada
-export const SOLID = new Set([T.W, T.TR, T.R, T.F, T.C]);
+export const T = { G: 0, P: 1, W: 2, S: 3, TR: 4, R: 5, B: 6, F: 7, D: 8, M: 9, C: 10, Z: 11, U: 12, N: 13, I: 14, Y: 15, Q: 16, L: 17, // N neve, I gelo, Y lama, Q areia vermelha, L terra lavrada
+  // expansão: O mar fundo, K calçada, A asfalto, X faixa de pedestre, V lava, J chão de caverna, JW parede de caverna, MS musgo luminoso, CR chão de cristal,
+  // WD piso de madeira, WL parede de interior, TL ladrilho, AS cinzas, CO recife, RS rocha vermelha, JG chão de selva, MG lama de mangue, EN grama encantada, OB obsidiana, RU piso de ruína
+  O: 18, K: 19, A: 20, X: 21, V: 22, J: 23, JW: 24, MS: 25, CR: 26, WD: 27, WL: 28, TL: 29, AS: 30, CO: 31, RS: 32, JG: 33, MG: 34, EN: 35, OB: 36, RU: 37 };
+export const SOLID = new Set([T.W, T.TR, T.R, T.F, T.C, T.O, T.V, T.JW, T.WL, T.CO, T.OB]);
+// água que um barco atravessa: 1 = qualquer barco (rio, lago, mar raso, recife), 2 = só barco de alto-mar (mar fundo)
+export const BOAT_WATER = { [T.W]: 1, [T.CO]: 1, [T.O]: 2 };
 
 export const ITEMS = {
   lenha: ['Lenha', '#b9783f'], pedra: ['Pedra', '#9aa3b8'], fruta: ['Frutinha', '#ff6b8b'], cogumelo: ['Cogumelo', '#e8505b'],
@@ -254,7 +259,16 @@ const sm = t => t * t * (3 - 2 * t);
 function vnoise(x, y, s) { const ix = Math.floor(x), iy = Math.floor(y), fx = sm(x - ix), fy = sm(y - iy), a = hash(ix, iy, s), b = hash(ix + 1, iy, s), c = hash(ix, iy + 1, s), d = hash(ix + 1, iy + 1, s); return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy; }
 const fbm = (x, y, s, sc = .1) => vnoise(x * sc, y * sc, s) * .65 + vnoise(x * sc * 2.1 + 9, y * sc * 2.1 + 5, s + 17) * .35;
 
-export const RW = 128, RH = 96, NRX = 3, NRY = 4, NREG = 12;
+export const RW = 128, RH = 96, NRX = 7, NRY = 10, NREG = 51;
+// posição (coluna, linha) de cada região na grade. As 12 primeiras são as de sempre (grade antiga 3×4, mesmos números e mesmo lugar);
+// 12–24 são o mar aberto, as ilhas e as terras do sul; 25–39 são as cavernas (camada de baixo, linhas 6–8); 40 são os interiores.
+export const REG_POS = [...Array.from({ length: 12 }, (_, i) => [i % 3, Math.floor(i / 3)]),
+  [3, 0], [4, 0], [3, 1], [4, 1], [3, 2], [4, 2], [3, 3], [4, 3], [0, 4], [1, 4], [2, 4], [3, 4], [4, 4],
+  ...Array.from({ length: 15 }, (_, i) => [i % 5, 6 + Math.floor(i / 5)]), [0, 9],
+  // 41–50: o Oceano Sem Fim (duas colunas de mar vazio) e, no extremo leste, a Ilha dos Girassóis (49 e 50)
+  [5, 0], [5, 1], [5, 2], [5, 3], [5, 4], [6, 0], [6, 1], [6, 2], [6, 3], [6, 4]];
+const RGRID = new Int16Array(NRX * NRY).fill(-1); REG_POS.forEach(([x, y], i) => { RGRID[y * NRX + x] = i; });
+export const regOrigin = i => ({ x: REG_POS[i][0] * RW, y: REG_POS[i][1] * RH });
 export const REGIONS = [
   { id: 'vila', name: 'Vila Pingo', sub: 'A vila, a floresta, a montanha e o lago', tree: 'v', col: '#6cbb55' },
   { id: 'costa', name: 'Costa Dourada', sub: 'Praia, palmeiras e pescaria', tree: 'palm', col: '#f0dca0' },
@@ -269,15 +283,22 @@ export const REGIONS = [
   { id: 'colina', name: 'Bairro Colina', sub: 'Mais casas, mais espaço para crescer', tree: 'v', col: '#8cc66a' },
   { id: 'aurora', name: 'Cidade Aurora', sub: 'A cidade grande, bem longe da vila', tree: 'v', col: '#f2c46b' },
 ];
-export const regionIdx = (tx, ty) => (tx < 0 || ty < 0 || tx >= MW || ty >= MH ? -1 : Math.floor(ty / RH) * NRX + Math.floor(tx / RW));
+export const regionIdx = (tx, ty) => (tx < 0 || ty < 0 || tx >= MW || ty >= MH ? -1 : RGRID[Math.floor(ty / RH) * NRX + Math.floor(tx / RW)]);
+export const layerOf = i => REGIONS[i]?.layer || 'surface'; // surface, sea, cave, room
+export const layerAt = (tx, ty) => layerOf(regionIdx(tx, ty));
 const GATE_V = (rx, ry) => (ry === 3 ? 44 : rx === 0 && ry === 0 ? 48 : 28 + Math.floor(hash(rx, ry, 501) * 40)); // y da passagem entre (rx,ry) e (rx+1,ry)
 const GATE_H = (rx, ry) => (ry === 2 || (rx === 0 && ry === 0) ? 62 : 30 + Math.floor(hash(rx, ry, 502) * 68)); // x da passagem entre (rx,ry) e (rx,ry+1)
+// passagens novas (a, b, posição): b fica a leste ou ao sul de a. As 12 regiões antigas mantêm as passagens de sempre (grade 3×4).
+const LINKS = [[9, 20, 62], [10, 21, 62], [11, 22, 62], [11, 18, 45], [18, 23, 47], [20, 21, 50], [21, 22, 40], [22, 23, 56]];
+for (let i = 25; i < 40; i++) { const [x, y] = REG_POS[i]; if (x < 4) LINKS.push([i, i + 1, 18 + Math.floor(hash(x, y, 503) * 60)]); if (y < 8) LINKS.push([i, i + 5, 20 + Math.floor(hash(x, y, 504) * 88)]); }
 export function gatesOf(idx) {
-  const rx = idx % NRX, ry = Math.floor(idx / NRX), o = [];
-  if (rx < NRX - 1) o.push({ side: 'e', pos: GATE_V(rx, ry), to: idx + 1 });
-  if (rx > 0) o.push({ side: 'w', pos: GATE_V(rx - 1, ry), to: idx - 1 });
-  if (ry < NRY - 1) o.push({ side: 's', pos: GATE_H(rx, ry), to: idx + NRX });
-  if (ry > 0) o.push({ side: 'n', pos: GATE_H(rx, ry - 1), to: idx - NRX });
+  const o = [];
+  if (idx < 12) { const OX3 = 3, OY4 = 4, rx = idx % OX3, ry = Math.floor(idx / OX3);
+    if (rx < OX3 - 1) o.push({ side: 'e', pos: GATE_V(rx, ry), to: idx + 1 });
+    if (rx > 0) o.push({ side: 'w', pos: GATE_V(rx - 1, ry), to: idx - 1 });
+    if (ry < OY4 - 1) o.push({ side: 's', pos: GATE_H(rx, ry), to: idx + OX3 });
+    if (ry > 0) o.push({ side: 'n', pos: GATE_H(rx, ry - 1), to: idx - OX3 }); }
+  for (const [a, b, pos] of LINKS) { if (a !== idx && b !== idx) continue; const east = REG_POS[a][1] === REG_POS[b][1]; if (a === idx) o.push({ side: east ? 'e' : 's', pos, to: b }); else o.push({ side: east ? 'w' : 'n', pos, to: a }); }
   return o;
 }
 
@@ -289,12 +310,13 @@ export function buildWorld() {
     race: { start: { x: 66, y: 52 }, cps: [{ x: 62, y: 40 }, { x: 62, y: 28 }, { x: 62, y: 20 }, { x: 50, y: 17 }, { x: 52, y: 12 }, { x: 63, y: 9 }], minMs: 6500 },
     at: (x, y) => (x < 0 || y < 0 || x >= MW || y >= MH ? T.TR : world.gen[regionIdx(x, y)] ? g[y * MW + x] : T.TR),
     ensure(i) { if (i >= 0 && i < NREG && !world.gen[i]) { world.gen[i] = 1; (i === 0 ? genVillage : genRegion)(world, i); } return world.gen[i] === 1; },
+    warps: new Map(), // id → prop de passagem (entrada de caverna, porta de interior)
     // gera as regiões que ficam a menos de `m` quadradinhos de (tx,ty); devolve as que acabou de montar
     ensureNear(tx, ty, m = 40) { const out = []; for (const [dx, dy] of [[0, 0], [m, 0], [-m, 0], [0, m], [0, -m], [m, m], [-m, m], [m, -m], [-m, -m]]) { const i = regionIdx(tx + dx, ty + dy); if (i >= 0 && !world.gen[i]) { world.ensure(i); out.push(i); } } return out; },
     node: id => world.nodeMap.get(Number(id)),
     nodesIn(x0, y0, x1, y1, out = []) { for (let by = Math.max(0, y0 >> 4); by <= Math.min(MH - 1, y1) >> 4; by++) for (let bx = Math.max(0, x0 >> 4); bx <= Math.min(MW - 1, x1) >> 4; bx++) { const b = world.buckets.get(by * 64 + bx); if (b) for (const n of b) if (n.x >= x0 && n.x <= x1 && n.y >= y0 && n.y <= y1) out.push(n); } return out; },
     addNodes(list) { for (const n of list) { world.nodes.push(n); world.nodeMap.set(n.id, n); const k = (n.y >> 4) * 64 + (n.x >> 4); let b = world.buckets.get(k); if (!b) world.buckets.set(k, b = []); b.push(n); if (NODE[n.type].solid) world.solidNodes.set(n.y * MW + n.x, n.id); } },
-    addProps(list) { for (const p of list) { world.props.push(p); if (p.solid) for (let j = 0; j < p.h; j++) for (let i = 0; i < p.w; i++) world.solidProps.add((p.y + j) * MW + p.x + i); } },
+    addProps(list) { for (const p of list) { world.props.push(p); if (p.warp) world.warps.set(p.warp, p); if (p.solid) for (let j = 0; j < p.h; j++) for (let i = 0; i < p.w; i++) world.solidProps.add((p.y + j) * MW + p.x + i); } },
   };
   built = world; world.ensure(0);
   return world;
@@ -380,9 +402,9 @@ function genVillage(world) {
 // as sete formas de chão que cada bioma usa para fechar a beirada de uma região
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1];
 const RS = { dist: new Float32Array(RW * RH), prev: new Int32Array(RW * RH), hf: new Float64Array(RW * RH * 9), hk: new Int32Array(RW * RH * 9) }; // área de trabalho das estradas (reaproveitada)
-const BARRIER = [null, T.TR, null, T.TR, null, T.TR, T.TR, T.C, T.TR, null, null, null];
+const BARRIER = [null, T.TR, null, T.TR, null, T.TR, T.TR, T.C, T.TR, null, null, null]; // regiões novas: cada bioma fecha a própria beirada (world-x.mjs)
 function genRegion(world, idx) {
-  const g = world.g, rx = idx % NRX, ry = Math.floor(idx / NRX), ox = rx * RW, oy = ry * RH, B = idx * 10000, rnd = rng(9001 + idx * 7919);
+  const g = world.g, [rx, ry] = REG_POS[idx], ox = rx * RW, oy = ry * RH, B = idx * 10000, rnd = rng(9001 + idx * 7919);
   const inb = (x, y) => x >= 0 && y >= 0 && x < RW && y < RH;
   const at = (x, y) => (inb(x, y) ? g[(oy + y) * MW + ox + x] : T.TR);
   const set = (x, y, v) => { if (inb(x, y)) g[(oy + y) * MW + ox + x] = v; };
@@ -400,7 +422,7 @@ function genRegion(world, idx) {
   const chest = (id, x, y, base) => { if (base !== undefined) set(x, y, base); reserve(x, y, 2); chests.push({ id, x: ox + x, y: oy + y }); };
   const prop = p => { props.push({ ...p, x: ox + p.x, y: oy + p.y }); reserve(p.x + (p.w >> 1), p.y + (p.h >> 1), Math.max(p.w, p.h)); };
   // estrada: caminho mais barato de (a) até (b) — evita água e mato fechado, atravessa só onde precisa ("bridge" cobre a água)
-  const wcost = { v: 14 }, roadCost = (x, y) => { const t = at(x, y); return (t === T.W ? wcost.v : t === T.TR ? 5 : t === T.R ? 6 : t === T.C ? 9 : t === T.P || t === T.B || t === T.Z ? .6 : 1) * (1 + hash(x + ox, y + oy, 77) * .5); };
+  const wcost = { v: 14 }, roadCost = (x, y) => { const t = at(x, y); return (t === T.W ? wcost.v : t === T.TR ? 5 : t === T.R ? 6 : t === T.C ? 9 : t === T.P || t === T.B || t === T.Z || t === T.A ? .6 : 1) * (1 + hash(x + ox, y + oy, 77) * .5); };
   const road = (ax, ay, bx, by, w = 4, mat = T.P, bridge = null, keep = []) => {
     ax = Math.max(0, Math.min(RW - 1, ax)); bx = Math.max(0, Math.min(RW - 1, bx)); ay = Math.max(0, Math.min(RH - 1, ay)); by = Math.max(0, Math.min(RH - 1, by));
     const { dist, prev, hf, hk } = RS; dist.fill(1e9); prev.fill(-1); let hn = 0;
@@ -418,23 +440,24 @@ function genRegion(world, idx) {
   const inGate = (x, y) => gates.some(g_ => (g_.side === 'w' || g_.side === 'e') ? (g_.side === 'w' ? x < 6 : x >= RW - 6) && y >= g_.pos - 3 && y <= g_.pos + 2 : (g_.side === 'n' ? y < 6 : y >= RH - 6) && x >= g_.pos - 3 && x <= g_.pos + 2);
   const ctx = { wcost, rnd, set, at, rect, blob, line, scatter, place, spread, spaced, near4, chest, prop, road, nz, reserve, gates, gx, gy, list, inb };
   let base = T.G, hub = { x: 64, y: 48 };
-  const out = BIOME[idx](ctx) || {}; if (out.base !== undefined) base = out.base; if (out.hub) hub = out.hub;
+  const out = (BIOME[idx] || HOOKS.biome?.(idx))(ctx) || {}; if (out.base !== undefined) base = out.base; if (out.hub) hub = out.hub;
   // beirada: paredão de cada bioma, com uma passagem onde há vizinho
-  const bar = BARRIER[idx];
+  const bar = idx < 12 ? BARRIER[idx] : HOOKS.barrier?.(idx) ?? null;
   if (bar !== null && bar !== undefined) for (let y = 0; y < RH; y++) for (let x = 0; x < RW; x++) { const d = Math.min(x, y, RW - 1 - x, RH - 1 - y); if (d > 3) { if (y > 3 && y < RH - 4) x = Math.max(x, RW - 5); continue; } if (d < 2 || hash(x + ox, y + oy, 120) < .5) if (!inGate(x, y)) set(x, y, bar); }
   else if (idx === 4) for (let y = 0; y < RH; y++) for (let x = 0; x < RW; x++) { const d = Math.min(x, y, RW - 1 - x, RH - 1 - y); if (d > 3) { if (y > 3 && y < RH - 4) x = Math.max(x, RW - 5); continue; } if ((d < 2 || hash(x + ox, y + oy, 120) < .5) && !inGate(x, y)) set(x, y, hash(x, y, 121) < .55 ? T.R : T.TR); }
   // passagens e estradas até o centro
   const mat = out.mat ?? T.P, bridge = out.bridge ?? (idx === 6 ? T.B : T.B);
-  for (const g_ of gates) { const sx = gx(g_), sy = gy(g_); for (let j = -3; j <= 2; j++) for (let k = 0; k < 6; k++) { const X = g_.side === 'w' ? k : g_.side === 'e' ? RW - 1 - k : g_.pos + j, Y = g_.side === 'n' ? k : g_.side === 's' ? RH - 1 - k : g_.pos + j; const cur = at(X, Y); if (cur === T.TR || cur === T.R || cur === T.C) set(X, Y, base); } road(sx, sy, hub.x, hub.y, out.roadW ?? 4, mat, bridge, out.keep || []); }
+  for (const g_ of gates) { const sx = gx(g_), sy = gy(g_); for (let j = -3; j <= 2; j++) for (let k = 0; k < 6; k++) { const X = g_.side === 'w' ? k : g_.side === 'e' ? RW - 1 - k : g_.pos + j, Y = g_.side === 'n' ? k : g_.side === 's' ? RH - 1 - k : g_.pos + j; const cur = at(X, Y); if (cur === T.TR || cur === T.R || cur === T.C || cur === T.JW) set(X, Y, base); } road(sx, sy, hub.x, hub.y, out.roadW ?? 4, mat, bridge, out.keep || []); }
   if (out.after) out.after(ctx);
+  HOOKS.afterRegion?.(ctx, idx, out); // lote 7: chão limpo para bichos e chefões, portas dos interiores
   // placas junto de cada passagem
   for (const g_ of gates) { const t = REGIONS[g_.to], dir = { w: 'Oeste', e: 'Leste', n: 'Norte', s: 'Sul' }[g_.side]; const sx = g_.side === 'w' ? 6 : g_.side === 'e' ? RW - 7 : g_.pos + 4, sy = g_.side === 'n' ? 6 : g_.side === 's' ? RH - 7 : g_.pos - 5; if (g_.side === 'w' || g_.side === 'e') { set(sx, sy, base); } else set(sx, sy, base); props.push({ k: 'placa', x: ox + sx, y: oy + sy, w: 1, h: 1, solid: false, text: `${dir}: ${t.name} — ${t.sub.toLowerCase()}` }); reserve(sx, sy, 1); }
   // recursos
   if (out.nodes) out.nodes(ctx);
   // tira o que ficou preso: só vale o que dá para alcançar a partir do centro
-  const seen = new Uint8Array(RW * RH), q = [hub.x + hub.y * RW]; seen[q[0]] = 1; const walk = (x, y) => { const t = at(x, y); return !SOLID.has(t); };
+  const seen = new Uint8Array(RW * RH), q = [hub.x + hub.y * RW]; seen[q[0]] = 1; const walk = (x, y) => { const t = at(x, y); return !SOLID.has(t) || (out.sail && BOAT_WATER[t]); }; // no mar aberto vale chegar de barco
   for (let h = 0; h < q.length; h++) { const x = q[h] % RW, y = (q[h] / RW) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (inb(X, Y) && !seen[Y * RW + X] && walk(X, Y)) { seen[Y * RW + X] = 1; q.push(Y * RW + X); } } }
-  const reach = (x, y) => { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (inb(x + i, y + j) && seen[(y + j) * RW + x + i]) return true; return false; };
+  const reach = out.allReach ? () => true : (x, y) => { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (inb(x + i, y + j) && seen[(y + j) * RW + x + i]) return true; return false; };
   world.addNodes(list.filter(n => reach(n.x - ox, n.y - oy)));
   world.chests.push(...chests.filter(c => reach(c.x - ox, c.y - oy)));
   world.addProps(props);
@@ -524,7 +547,7 @@ const BIOME = {
     blob(20, 22, 6, 5, T.M, null, 3, .2); for (let a = 0; a < 360; a += 12) { const x = Math.round(20 + Math.cos(a * Math.PI / 180) * 8), y = Math.round(22 + Math.sin(a * Math.PI / 180) * 7); if (Math.abs(a - 90) > 25) set(x, y, T.C); } chest('serra', 20, 22, T.M); c.line(22, 28, 20, 24, 2, T.M);
     // três bocas de caverna: onde há paredão logo acima de chão livre
     const spots = []; for (let t = 0; t < 4000 && spots.length < 3; t++) { const x = 12 + Math.floor(c.rnd() * (RW - 28)), y = 14 + Math.floor(c.rnd() * (RH - 30)); let ok = true; for (let j = -3; j <= 3 && ok; j++) for (let i = -2; i <= 6 && ok; i++) if (at(x + i, y + j) === T.W) ok = false; if (ok && at(x + 1, y - 2) === T.C && spots.every(s => Math.hypot(s[0] - x, s[1] - y) > 28) && Math.hypot(x - 64, y - 60) > 14) spots.push([x, y]); }
-    spots.forEach(([x, y], i) => { rect(x - 1, y - 1, 6, 4, T.M); prop({ k: 'caverna', x, y, w: 4, h: 2, solid: true, id: 'caverna' + i, text: ['Caverna das Pedras', 'Caverna Cintilante', 'Caverna Profunda'][i] }); });
+    spots.forEach(([x, y], i) => { rect(x - 1, y - 1, 6, 6, T.M); prop({ k: 'caverna', x, y, w: 4, h: 2, solid: true, id: 'caverna' + i, warp: 'caverna' + i, dest: ['cv25', 'cv27', 'cv32'][i], label: 'Entrar na ' + ['Caverna das Pedras', 'Caverna Cintilante', 'Caverna Profunda'][i], kind: 'caverna', text: ['Caverna das Pedras', 'Caverna Cintilante', 'Caverna Profunda'][i] }); });
     return { base: T.M, hub: { x: 64, y: 60 }, mat: T.P,
       nodes: () => { spread('pedra', 30, [T.M]); spread('ferro', 22, [T.M]); spread('cobre', 18, [T.M]); spread('carvao', 20, [T.M]); spread('cristal', 10, [T.M]); spaced('pesca', 3, [T.S], T.W, 6); } };
   },
@@ -565,12 +588,12 @@ function bairro(c, nome) {
     nodes: () => { spread('arvore', 46, [T.G]); spread('arbusto', 34, [T.G]); spread('flor', 70, [T.G]); spread('cogumelo', 6, [T.G]); },
     after: () => { for (let y = 0; y < RH; y++) for (let x = 0; x < RW; x++) if (x < 2 && c.outer.w || y >= RH - 2 && c.outer.s || x >= RW - 2 && c.outer.e) set(x, y, T.TR); } };
 }
-BIOME[9] = c => { c.outer = { w: true, s: true, e: false }; return bairro(c, 'Bairro Jardim'); };
-BIOME[10] = c => { c.outer = { w: false, s: true, e: false }; return bairro(c, 'Bairro Colina'); };
+BIOME[9] = c => { c.outer = { w: true, s: false, e: false }; return bairro(c, 'Bairro Jardim'); }; // sul: passagem para a Floresta Encantada
+BIOME[10] = c => { c.outer = { w: false, s: false, e: false }; return bairro(c, 'Bairro Colina'); }; // sul: Cânion Vermelho
 // 11 · Cidade Aurora: praça central, avenidas e quarteirões (o conteúdo da cidade vem nos próximos lotes)
 BIOME[11] = c => {
   const { set, at, rect, reserve, spread, prop } = c;
-  c.outer = { w: false, s: true, e: true };
+  c.outer = { w: false, s: false, e: false }; // sul: Selva Tropical; leste: Porto da Aurora
   rect(0, 0, RW, RH, T.G);
   rect(36, 26, 56, 40, T.Z); rect(61, 0, 4, RH, T.P); rect(0, 44, RW, 4, T.P);
   for (const [x, y] of [[8, 8], [8, 56], [96, 8], [96, 56], [8, 76], [96, 76], [36, 8], [76, 8]]) { rect(x, y, 22, 12, T.Z); for (let j = 0; j < 12; j++) for (let i = 0; i < 22; i++) reserve(x + i, y + j, 0); }
@@ -587,12 +610,12 @@ BIOME[11] = c => {
 // colisão: pés do Pingo em pixels; casas, nós sólidos e coisas grandes bloqueiam
 export function makeCollider(world, houses = [], dead = () => false) {
   const rects = houses.map(h => houseBody(h.plot, h.level));
-  return (px, py) => {
+  return (px, py, boat = 0) => {
     const tx = Math.floor(px / TS), ty = Math.floor(py / TS);
     if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) return true;
     if (!world.gen[regionIdx(tx, ty)]) return true;
     const k = ty * MW + tx;
-    if (SOLID.has(world.g[k])) return true;
+    { const t = world.g[k]; if (SOLID.has(t) && !(boat && BOAT_WATER[t] && boat >= BOAT_WATER[t])) return true; }
     const sn = world.solidNodes.get(k); if (sn !== undefined && !dead(sn)) return true;
     if (world.solidProps.has(k)) return true;
     for (const b of rects) if (tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.h) return true;
@@ -606,7 +629,7 @@ export const NEED_RATE = { hunger: 1 / 80, thirst: 1 / 55 }; // pontos por segun
 export const BUFFS = { veloz: { name: 'Pés leves', note: 'anda 25% mais rápido' }, sorte: { name: 'Sorte', note: 'mais chance de coletar extra' } };
 export const SKILLS = { lenhador: 'Lenhador', mineracao: 'Mineração', coleta: 'Coleta', culinaria: 'Culinária', artesanato: 'Artesanato', pesca: 'Pesca', fazenda: 'Fazenda', combate: 'Combate' };
 export const skillLevel = xp => Math.min(10, Math.floor(Math.sqrt(Math.max(0, xp) / 12)));
-export const skillOfNode = t => (t === 'arvore' || t === 'carvalho' ? 'lenhador' : ['pedra', 'cristal', 'ambar', 'gelo', 'ferro', 'cobre', 'carvao'].includes(t) ? 'mineracao' : 'coleta');
+export const skillOfNode = t => NODE[t]?.skill || (t === 'arvore' || t === 'carvalho' ? 'lenhador' : ['pedra', 'cristal', 'ambar', 'gelo', 'ferro', 'cobre', 'carvao'].includes(t) ? 'mineracao' : 'coleta');
 export const TIER_NAME = ['Mãos', 'Madeira', 'Pedra', 'Ferro', 'Cristal'];
 export const TOOLS = {
   machado: { name: 'Machado', note: 'corta árvores', cost: [null, null, { lenha: 10, pedra: 8 }, { tabua: 4, barraferro: 3 }, { barraferro: 6, cristal: 5, ambar: 2 }] },

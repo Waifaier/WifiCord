@@ -1,25 +1,30 @@
 // Mundo do Pingo (lado de fora da Casa Pingo): mapa online em pixel art, leve para aparelho fraco.
 // O desenho é feito numa tela pequena (uns 20×13 quadradinhos) e esticada sem suavizar; o chão são
 // imagens prontas em cache. O servidor confere cada passo, cada coleta e cada recompensa.
-import { skillOfNode, buildWorld, makeCollider, TS, MW, MH, SPEED, NODE, ITEMS, NPCS, PLOTS, houseBody, doorStand, REACH, LEVELS, LEVEL_NAME, PAL, ROOF_STYLES, FENCES, DECOS, DEFAULT_FACADE, cleanFacade, orderFor, dayIndex, CHESTS, T, REGIONS, RW, RH, NREG, NRY, LV_MAX, regionIdx, PRICE, FOODS, TOOLS, TIER_NAME, SKILLS, skillLevel, NEED_RATE, BUFFS, RECIPES, SHOPS, shopPrice, MONEY, STARTER_TOOLS, FISH, FISH_LIST, fishInit, fishStep, BOTTLE, QUEST_POOL, LAKE, lakeCell, lakeNow, lakeName, weatherAt, WEATHER, SEASON, seasonOf, SEASON_FISH, WEATHER_NOTE } from '../shared/world.mjs?v=20261213-veiculo2';
-import { BEDS, CROPS, FARM, farmInfo, EGG, PETS, COSM, ATTRS, PET_SLOTS, PET_VAR, PET_FUSE, PET_BONUS, PET_INFO, petBonuses, petKey, parsePetKey, TRADE, npcAt, npcHour, ANI, ANI_SPAWNS, ANI_ACT, aniPos, aniAwake, SHOPS as SHOP_DEFS, careerOf, COMBAT, FOE, WEAPON, healOf, HITS, toolForNode } from '../shared/world.mjs?v=20261213-veiculo2';
-import { drawAnimal, drawReact, drawPetBody } from './animal-art.mjs?v=20261213-veiculo2';
-import { chunk, drawNode, drawChest, drawFlag, drawNpc, houseSprite, houseFx, buildTall, tallInView, waterFx, setChunkLimit } from './world-art.mjs?v=20261213-veiculo2';
+import { skillOfNode, buildWorld, makeCollider, TS, MW, MH, SPEED, NODE, ITEMS, NPCS, PLOTS, houseBody, doorStand, REACH, LEVELS, LEVEL_NAME, PAL, ROOF_STYLES, FENCES, DECOS, DEFAULT_FACADE, cleanFacade, orderFor, dayIndex, CHESTS, T, REGIONS, RW, RH, NREG, NRY, LV_MAX, regionIdx, PRICE, FOODS, TOOLS, TIER_NAME, SKILLS, skillLevel, NEED_RATE, BUFFS, RECIPES, SHOPS, shopPrice, MONEY, STARTER_TOOLS, FISH, FISH_LIST, fishInit, fishStep, BOTTLE, QUEST_POOL, LAKE, lakeCell, lakeNow, lakeName, weatherAt, WEATHER, SEASON, seasonOf, SEASON_FISH, WEATHER_NOTE } from '../shared/world.mjs?v=20261201-mares7';
+import { BEDS, CROPS, FARM, farmInfo, EGG, PETS, COSM, ATTRS, PET_SLOTS, PET_VAR, PET_FUSE, PET_BONUS, PET_INFO, petBonuses, petKey, parsePetKey, TRADE, npcAt, npcHour, ANI, ANI_SPAWNS, ANI_ACT, aniPos, aniAwake, SHOPS as SHOP_DEFS, careerOf, COMBAT, FOE, WEAPON, healOf, HITS, toolForNode } from '../shared/world.mjs?v=20261201-mares7';
+import { drawAnimal, drawReact, drawPetBody } from './animal-art.mjs?v=20261201-mares7';
+import { chunk, drawNode, drawChest, drawFlag, drawNpc, houseSprite, houseFx, buildTall, tallInView, waterFx, setChunkLimit } from './world-art.mjs?v=20261201-mares7';
 import { drawPixelPingo } from './pingo-pixel.mjs?v=20261118-pixel1';
 import { drawText, drawTextCentered, textWidth, lighten } from './pixel.mjs?v=20261118-pixel1';
 import { lookFromRoom } from './play.mjs?v=20261116-life2j';
 import { timeInfo } from './art.mjs?v=20261116-life2j';
 import { sfx } from './sfx.mjs?v=20261116-life2f';
-import { createExtras, DIARY_ICON } from './mundo6.mjs?v=20261213-veiculo2';
+import { createExtras, DIARY_ICON } from './mundo6.mjs?v=20261201-mares7';
 import { createAdmFx } from './admfx.mjs?v=20261125-adm';
-import { itemIcon, toolIcon, eggIcon, cosIcon, attrIcon, petIcon, prizeIcon, miscIcon, img as iconImg, itemImg } from './world-icons.mjs?v=20261213-veiculo2';
+import { itemIcon, toolIcon, eggIcon, cosIcon, attrIcon, petIcon, prizeIcon, miscIcon, img as iconImg, itemImg } from './world-icons.mjs?v=20261201-mares7';
 import { Perf, openMenu } from './perf.mjs?v=20261119-perf1';
-import * as WM from '../shared/world.mjs?v=20261213-veiculo2';
-import { installCity, EGG_FX } from '../shared/city.mjs?v=20261213-veiculo2';
-import { startEggFx } from './egg-fx.mjs?v=20261213-veiculo2';
-import { createCity } from './city.mjs?v=20261213-veiculo2';
+import * as WM from '../shared/world.mjs?v=20261201-mares7';
+import { installCity, EGG_FX } from '../shared/city.mjs?v=20261201-mares7';
+import { startEggFx } from './egg-fx.mjs?v=20261201-mares7';
+import { createCity } from './city.mjs?v=20261201-mares7';
+import * as CMOD from '../shared/city.mjs?v=20261201-mares7';
+import { installExpansion, FOE_SPD as FOE_SPD_X } from '../shared/world-x.mjs?v=20261201-mares7';
+import { MINI_X } from './world-art-x.mjs?v=20261201-mares7';
+import { createX7 } from './mundo7.mjs?v=20261201-mares7';
 
 installCity(WM); // Cidade Aurora: novos itens, ovos, decorações e receitas entram nas tabelas do mundo
+installExpansion(WM, CMOD); // lote 7: mar, ilhas, cavernas, interiores, barcos, portais, chefões
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -49,7 +54,7 @@ const PXI = {
 };
 const pxIcon = (name, col = '#ffffff') => `<svg class="w-ic" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true">${PXI[name].map((r, y) => [...r].map((ch, x) => ch === '#' ? `<rect x="${x}" y="${y}" width="1" height="1" fill="${col}"/>` : '').join('')).join('')}</svg>`;
 let cssLoaded = false;
-function loadCss() { if (cssLoaded) return; cssLoaded = true; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../world.css?v=20261213-veiculo2', import.meta.url).href; document.head.append(l); }
+function loadCss() { if (cssLoaded) return; cssLoaded = true; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../world.css?v=20261201-mares7', import.meta.url).href; document.head.append(l); }
 async function wapi(method, path, body) {
   let r;
   try { r = await fetch('/api/pingo-life/world' + path, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); }
@@ -113,19 +118,20 @@ export function openWorld(host, home = {}, hooks = {}) {
     const myHouse = () => mySt?.house || null;
 
     /* ───── mapa e colisão ───── */
-    const rebuildCol = () => { col = makeCollider(world, houses); };
+    let colLand = null; // bichos não usam barco
+    const rebuildCol = () => { const base = makeCollider(world, houses); colLand = (x, y) => base(x, y); col = (x, y) => base(x, y, CITY.boatSea()); };
     const free = (tx, ty) => tx >= 0 && ty >= 0 && tx < MW && ty < MH && !col((tx + .5) * TS, (ty + .5) * TS);
     const walkable = (x, y) => !col(x - 4, y - 1) && !col(x + 4, y - 1) && !col(x - 4, y + 3) && !col(x + 4, y + 3);
     const mini = $('[data-mini]'), mctx = mini.getContext('2d'), miniReg = new Map();
-    const COL = { [T.G]: [111, 191, 82], [T.P]: [220, 188, 128], [T.W]: [74, 168, 230], [T.S]: [242, 222, 166], [T.TR]: [47, 138, 62], [T.R]: [141, 147, 166], [T.B]: [185, 133, 79], [T.F]: [185, 133, 79], [T.D]: [63, 143, 71], [T.M]: [141, 147, 166], [T.C]: [100, 106, 128], [T.Z]: [201, 191, 174], [T.U]: [140, 154, 120], [T.N]: [236, 244, 255], [T.I]: [170, 222, 244], [T.Y]: [92, 107, 63], [T.Q]: [232, 185, 122], [T.L]: [122, 79, 50] };
+    const COL = { [T.G]: [111, 191, 82], [T.P]: [220, 188, 128], [T.W]: [74, 168, 230], [T.S]: [242, 222, 166], [T.TR]: [47, 138, 62], [T.R]: [141, 147, 166], [T.B]: [185, 133, 79], [T.F]: [185, 133, 79], [T.D]: [63, 143, 71], [T.M]: [141, 147, 166], [T.C]: [100, 106, 128], [T.Z]: [201, 191, 174], [T.U]: [140, 154, 120], [T.N]: [236, 244, 255], [T.I]: [170, 222, 244], [T.Y]: [92, 107, 63], [T.Q]: [232, 185, 122], [T.L]: [122, 79, 50], ...MINI_X };
     function regMini(idx) { // retrato de uma região (128×96), feito uma vez
       let cv2 = miniReg.get(idx); if (cv2) return cv2; if (!world.gen[idx]) return null;
-      cv2 = document.createElement('canvas'); cv2.width = RW; cv2.height = RH; const c = cv2.getContext('2d'), img = c.createImageData(RW, RH), ox = (idx % 3) * RW, oy = Math.floor(idx / 3) * RH;
+      cv2 = document.createElement('canvas'); cv2.width = RW; cv2.height = RH; const c = cv2.getContext('2d'), img = c.createImageData(RW, RH), { x: ox, y: oy } = WM.regOrigin(idx);
       for (let y = 0; y < RH; y++) for (let x = 0; x < RW; x++) { const c3 = COL[world.g[(oy + y) * MW + ox + x]] || [0, 0, 0], o = (y * RW + x) * 4; img.data[o] = c3[0]; img.data[o + 1] = c3[1]; img.data[o + 2] = c3[2]; img.data[o + 3] = 255; }
       c.putImageData(img, 0, 0); miniReg.set(idx, cv2); return cv2;
     }
     function drawMini(now) {
-      const idx = curReg < 0 ? 0 : curReg, base = regMini(idx), ox = (idx % 3) * RW, oy = Math.floor(idx / 3) * RH; if (!base) return; mctx.drawImage(base, 0, 0);
+      const idx = curReg < 0 ? 0 : curReg, base = regMini(idx), { x: ox, y: oy } = WM.regOrigin(idx); if (!base) return; mctx.drawImage(base, 0, 0);
       for (const h of houses) { const b = houseBody(h.plot, h.level); if (regionIdx(b.x, b.y) !== idx) continue; b.x -= ox; b.y -= oy; mctx.fillStyle = h.id === myHouse()?.id ? '#ffe36e' : '#c24b4b'; mctx.fillRect(b.x, b.y, b.w, 3); }
       for (const p of world.props) if ((p.k === 'bancada' || p.k === 'fogao' || p.shop) && regionIdx(p.x, p.y) === idx) { mctx.fillStyle = p.shop ? '#ff9a3d' : '#8be9ff'; mctx.fillRect(p.x - ox, p.y - oy, p.w, p.h); }
       mctx.fillStyle = '#ffe36e'; for (const c of world.chests) if (regionIdx(c.x, c.y) === idx && !daily.chests.includes(c.id)) mctx.fillRect(c.x - ox - 1, c.y - oy - 1, 3, 3);
@@ -135,9 +141,9 @@ export function openWorld(host, home = {}, hooks = {}) {
     }
     // regiões descobertas (névoa do mapa) e aviso ao entrar
     let curReg = -1, lastTile = '', pendingReg = false, bannerT = 0, tallInit = false; const seenReg = new Set([0]);
-    try { for (const i of JSON.parse(localStorage.getItem('pingo-mundo-vis') || '[]')) if (Number.isInteger(i) && i >= 0 && i < 9) seenReg.add(i); } catch { /* sem armazenamento */ }
+    try { for (const i of JSON.parse(localStorage.getItem('pingo-mundo-vis') || '[]')) if (Number.isInteger(i) && i >= 0 && i < NREG) seenReg.add(i); /* antes só guardava 0–8 e esquecia os bairros e a cidade */ } catch { /* sem armazenamento */ }
     function enterRegion(idx) {
-      curReg = idx; if (idx < 0) return; X.note('region', idx); const first = !seenReg.has(idx); seenReg.add(idx); try { localStorage.setItem('pingo-mundo-vis', JSON.stringify([...seenReg])); } catch { /* sem armazenamento */ }
+      curReg = idx; if (idx < 0) return; X.note('region', idx); Z.region(idx); const first = !seenReg.has(idx); seenReg.add(idx); if (!prof.coll?.['reg:' + idx]) socket?.emit('reg:seen', { i: idx }, () => {}); try { localStorage.setItem('pingo-mundo-vis', JSON.stringify([...seenReg])); } catch { /* sem armazenamento */ }
       const R = REGIONS[idx], b = $('[data-banner]'); b.innerHTML = `<small>${first ? 'Região nova!' : 'Você chegou em'}</small><b>${esc(R.name)}</b><span>${esc(R.sub)}</span>`; b.style.setProperty('--c', R.col); b.classList.remove('on'); void b.offsetWidth; b.classList.add('on');
       if (first) sfx.coin?.(); clearTimeout(bannerT); bannerT = setTimeout(() => b.classList.remove('on'), first ? 4200 : 3000);
     }
@@ -150,6 +156,7 @@ export function openWorld(host, home = {}, hooks = {}) {
       const r = regionIdx(tx, ty); if (r !== curReg && world.gen[r]) enterRegion(r);
     }
     function openMap() {
+      return Z.openMap(seenReg, curReg, regMini);
       const cells = REGIONS.map((R, i) => { const seen = seenReg.has(i), cur = i === curReg; return `<div class="w-mcell${seen ? '' : ' fog'}${cur ? ' cur' : ''}" style="--c:${R.col}"><span>${seen ? esc(R.name) : '???'}</span></div>`; }).join('');
       modalOpen(`<h3>Mapa do mundo</h3><p class="muted">Cada região tem coisas diferentes para fazer. As que você ainda não visitou ficam escondidas.</p><div class="w-wmap"><canvas data-wmap width="${RW * 3}" height="${RH * NRY}"></canvas><div class="w-mgrid">${cells}</div></div><div class="w-row"><button class="btn" data-close>Fechar</button></div>`, 'map');
       const cv3 = $('[data-wmap]'), c = cv3.getContext('2d'); c.imageSmoothingEnabled = false; c.fillStyle = '#10143a'; c.fillRect(0, 0, cv3.width, cv3.height);
@@ -163,7 +170,7 @@ export function openWorld(host, home = {}, hooks = {}) {
       const io = window.parent?.io || window.io;
       if (typeof io !== 'function') { toast('Tempo real indisponível. Recarregue o WifiCord.', true); return; }
       socket = io('/pingo-mundo', { transports: ['websocket', 'polling'], reconnection: true });
-      CITY.bindSocket(socket);
+      CITY.bindSocket(socket); Z.bind(socket);
       socket.on('hello', d => {
         lakes.clear(); for (const [c, v] of Object.entries(d.lakes || {})) lakes.set(c, v); clockOff = (d.now || Date.now()) - Date.now(); clima = d.weather || weatherAt(Date.now() + clockOff); ovr = d.over || { weather: null, storm: false, season: null, hour: null }; admSpeed = { mul: 1, until: 0 }; admFrozen = 0; if (d.admin) bootAdmin();
         me = d.you; houses = d.houses; mySt = d.state; inv = d.state.inv; daily = d.state.daily; setProf(d.state.prof); best = d.best; { const r0 = regionIdx(Math.floor(d.me.x / TS), Math.floor(d.me.y / TS)); if (r0 >= 0) { world.ensure(r0); buildTall(world, r0); } } rebuildCol();
@@ -479,7 +486,7 @@ export function openWorld(host, home = {}, hooks = {}) {
       { const tx0 = Math.floor(P.x / TS), ty0 = Math.floor(P.y / TS); if (needs().thirst < 98 || canWater() < canCap()) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const x = tx0 + i, y = ty0 + j; if (x >= 0 && y >= 0 && x < MW && y < MH && world.gen[regionIdx(x, y)] && world.g[y * MW + x] === T.W) { consider(36, { kind: 'drink', label: 'Beber água' }); j = 2; break; } } }
       if (jobActive && jobActive.until > Date.now() + clockOff) { const bp = world.props.find(q => q.shop === jobActive.to); if (bp) { const d = dist((bp.x + 2) * TS, (bp.y + 1.5) * TS); if (d <= 72) consider(d - 4, { kind: 'jobdeliver', label: `Entregar a encomenda (${SHOP_DEFS[jobActive.to].name})` }); } }
       for (const p of world.props) { if (p.job) { const d = dist((p.x + 1) * TS, (p.y + 2.2) * TS); if (d <= 56) consider(d, { kind: 'jobs', label: 'Ver o Mural de Empregos' }); } else if (p.k === 'placa') { const d = dist((p.x + .5) * TS, (p.y + .5) * TS); if (d <= 30) consider(d, { kind: 'sign', prop: p, label: 'Ler a placa' }); } else if (p.k === 'caverna') { const d = dist((p.x + 2) * TS, (p.y + 2.6) * TS); if (d <= 40) consider(d, { kind: 'cave', prop: p, label: `Espiar a ${p.text}` }); } }
-      CITY.consider(consider, dist, houses);
+      CITY.consider(consider, dist, houses); Z.consider(consider, dist);
       return best;
     }
     async function doAction(a = nearAct) {
@@ -489,6 +496,7 @@ export function openWorld(host, home = {}, hooks = {}) {
         if (fish.phase === 'wait' || fish.phase === 'cast') toast('Ainda não mordeu… espere a boia mexer.'); return;
       }
       if (CITY.handles(a.kind)) return CITY.act(a);
+      if (Z.handles(a.kind)) return Z.act(a);
       sfx.tap();
       try {
         if (a.kind === 'gather') {
@@ -597,9 +605,9 @@ export function openWorld(host, home = {}, hooks = {}) {
         toast(`Você derrotou ${r.name}!${Object.keys(r.got || {}).length ? ' Achou ' + Object.entries(r.got).map(([k, n]) => `${n}× ${ITEMS[k][0]}`).join(', ') + '.' : ''}`);
       } catch (er) { toast(er.message, true); }
     }
-    async function touchFoe(a, st, def) {
+    async function touchFoe(a, st, def, sp = 0) {
       try {
-        const r = await emit('foe:touch', { id: a.id }); if (r.slow) return;
+        const r = await emit('foe:touch', { id: a.id, sp }); if (r.slow) return;
         const ax = P.x - (st.x + .5) * TS, ay = P.y - (st.y + .5) * TS, al = Math.hypot(ax, ay) || 1;
         for (const m of [26, 18, 10]) { const nx = P.x + ax / al * m, ny = P.y + ay / al * m; if (walkable(nx, ny)) { P.x = nx; P.y = ny; break; } }
         setProf(r.prof); hurtFlash(); sfx.pop(); float(`-${r.dmg}`, P.x, P.y - 34, '#ff5a6a');
@@ -629,7 +637,7 @@ export function openWorld(host, home = {}, hooks = {}) {
       const f = P.f || 1, k = (now - swing.t) / .3, sw = k >= 0 && k < 1, ang = sw ? -1.3 + k * 2.5 : -.3 + Math.sin(now * 3) * .05;
       c.save(); c.imageSmoothingEnabled = false; c.translate(Math.round(P.x + f * 8), Math.round(P.y - 11)); c.scale(f, 1); c.rotate(ang); c.drawImage(im, -3, -14); c.restore();
     }
-    const FSPD = { lobosombrio: 2.5, golempedra: 1.1, reigosma: 1.2, fantasma: 1.5, gosma: 1.2, morcego: 2.2, cogumonstro: 1.4, esqueleto: 1.7, javali: 2, cobra: 1.9, jacare: 1.5 };
+    const FSPD = { ...FOE_SPD_X, lobosombrio: 2.5, golempedra: 1.1, reigosma: 1.2, fantasma: 1.5, gosma: 1.2, morcego: 2.2, cogumonstro: 1.4, esqueleto: 1.7, javali: 2, cobra: 1.9, jacare: 1.5 };
     function refreshAnimals(dt) {
       const ms = Date.now() + clockOff, hr = npcHour(ms, ovr.hour), nowT = performance.now();
       for (const a of ANI_SPAWNS) {
@@ -641,7 +649,7 @@ export function openWorld(host, home = {}, hooks = {}) {
         if (def.kind === 'hos') {
           const dp = Math.hypot(P.x - (st.x + .5) * TS, P.y - (st.y + .5) * TS), chase = dp < 100 * (1 - (pbo().escudo || 0)) && !modal && Math.hypot(P.x - (a.hx + .5) * TS, P.y - (a.hy + .5) * TS) < (a.rx + a.ry + 8) * TS;
           const tx = chase ? (P.x - 8) / TS : base.x, ty = chase ? (P.y - 8) / TS : base.y, d = Math.hypot(tx - st.x, ty - st.y), v = (chase ? (FSPD[def.id] || 1.7) : 3) * dt;
-          if (st.kbT > 0) { st.kbT -= dt; const nx2 = st.x + st.kx * dt, ny2 = st.y + st.ky * dt; if (!col((nx2 + .5) * TS, (ny2 + .5) * TS)) { st.x = nx2; st.y = ny2; } } else if (d > .05) { const nx = st.x + (tx - st.x) / d * Math.min(v, d), ny = st.y + (ty - st.y) / d * Math.min(v, d); if (!col((nx + .5) * TS, (ny + .5) * TS)) { st.f = nx >= st.x ? 1 : -1; st.x = nx; st.y = ny; } else if (!chase) { st.x = base.x; st.y = base.y; } }
+          if (st.kbT > 0) { st.kbT -= dt; const nx2 = st.x + st.kx * dt, ny2 = st.y + st.ky * dt; if (!colLand((nx2 + .5) * TS, (ny2 + .5) * TS)) { st.x = nx2; st.y = ny2; } } else if (d > .05) { const nx = st.x + (tx - st.x) / d * Math.min(v, d), ny = st.y + (ty - st.y) / d * Math.min(v, d); if (!colLand((nx + .5) * TS, (ny + .5) * TS)) { st.f = nx >= st.x ? 1 : -1; st.x = nx; st.y = ny; } else if (!chase) { st.x = base.x; st.y = base.y; } }
           st.run = chase;
           if (chase && !(st.kbT > 0) && dp < 11 + (def.sz || 1) * 3 && nowT - lastTouch > 900 && FOE[def.id]) { lastTouch = nowT; touchFoe(a, st, def); }
         } else { st.x = base.x; st.y = base.y; st.f = base.f; }
@@ -756,7 +764,7 @@ export function openWorld(host, home = {}, hooks = {}) {
     const isFish = k => k === 'peixe' || FISH_LIST.includes(k);
     const tblEntries = kind => {
       const at = kind === 'bench' ? 'bancada' : 'fogao', out = RECIPES.filter(r => r.at === at).map(r => ({ id: 'r:' + r.id, name: r.name, cost: r.cost, give: r.give, icon: itemIcon(Object.keys(r.give)[0]), skill: r.skill, rid: r.id }));
-      if (kind === 'bench') for (const [k, t] of Object.entries(TOOLS)) { const tier = prof.tools[k] || 1; if (tier >= 4) continue; out.push({ id: 't:' + k, name: `${t.name} de ${TIER_NAME[tier + 1]}`, cost: t.cost[tier + 1], tool: k, icon: toolIcon(k, tier + 1), skill: 'artesanato' }); }
+      if (kind === 'bench') for (const [k, t] of Object.entries(TOOLS)) { const tier = prof.tools[k] || 1; if (tier >= 5 || !t.cost[tier + 1]) continue; out.push({ id: 't:' + k, name: `${t.name} de ${TIER_NAME[tier + 1]}`, cost: t.cost[tier + 1], tool: k, icon: toolIcon(k, tier + 1), skill: 'artesanato' }); }
       return out;
     };
     const gridTot = () => { const t = {}; for (const c of tbl.grid) if (c && !c.g) { const k = isFish(c.k) ? '@peixe' : c.k; t[k] = (t[k] || 0) + c.n; } return t; };
@@ -1018,6 +1026,7 @@ export function openWorld(host, home = {}, hooks = {}) {
       if (r3) { const k3 = { BracketLeft: () => r3.orbit(.22, 0), BracketRight: () => r3.orbit(-.22, 0), PageUp: () => r3.zoom(.84), PageDown: () => r3.zoom(1.19), Home: () => r3.reset() }[e.code]; if (k3) { e.preventDefault(); k3(); return; } }
       if (X.key(e)) { e.preventDefault(); return; }
       if (e.code === 'KeyU' && !e.repeat) { e.preventDefault(); CITY.openVeh(); return; }
+      if (Z.key(e)) { e.preventDefault(); return; }
       const d = KEYDIR[e.code]; if (d) { if (fish && fish.phase !== 'catch') stopFishing(); held.add(d); path = null; want = null; e.preventDefault(); return; }
       if ((e.code === 'KeyE' || e.code === 'Enter' || e.code === 'Space') && (!e.repeat || nearAct?.kind === 'gather' || nearAct?.kind === 'foe')) { e.preventDefault(); return void doAction(nearAct); }
       if (e.code === 'KeyR') { e.preventDefault(); return void attack(); }
@@ -1236,35 +1245,36 @@ export function openWorld(host, home = {}, hooks = {}) {
       for (const [id, o] of others) if (vis(o.x, o.y)) { list.push({ y: o.y, fn: () => { drawPlayer(ctx, o, id, false, now); drawAct(ctx, o, now); } }); if (o.pets?.length) petFx(list, id, o.pets, o.x, o.y, o.f || 1, now); }
       list.push({ y: P.y, fn: () => { drawPlayer(ctx, { ...P, name: self?.name || '', look: self?.look }, me ?? 0, true, now); drawHeld(ctx, now); } });
       petFx(list, 'me', equipped(), P.x, P.y, P.f || 1, now);
-      X.entities(list, vis, now); CITY.entities(list, vis, now, houses); list.sort((a, b) => a.y - b.y); for (const it of list) it.fn(ctx); X.above(ctx, now);
+      X.entities(list, vis, now); CITY.entities(list, vis, now, houses); Z.entities(list, vis, now); list.sort((a, b) => a.y - b.y); for (const it of list) it.fn(ctx); X.above(ctx, now);
       { const tn = performance.now() / 1000; for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i], a = tn - p.t0; if (a >= p.life) { parts.splice(i, 1); continue; } ctx.globalAlpha = 1 - (a / p.life) * (a / p.life); ctx.fillStyle = p.col; ctx.fillRect(Math.round(p.x + p.vx * a), Math.round(p.y + p.vy * a + p.g * a * a / 2), p.w, p.h); } ctx.globalAlpha = 1; }
       { const T0 = timeInfo(hourNow()); if (Perf.profile.fx >= .4) for (const s of hs) houseFx(ctx, s, 1 - T0.day, now); }
       // números que sobem (+3 Lenha)
       for (let i = floaters.length - 1; i >= 0; i--) { const f = floaters[i], a = (performance.now() - f.t0) / 1300; if (a >= 1) { floaters.splice(i, 1); continue; } ctx.globalAlpha = 1 - a * a; label(ctx, f.text, f.x, f.y - a * 18, f.col); ctx.globalAlpha = 1; }
       // luz: de noite escurece e esfria
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      const T2 = timeInfo(hourNow()), night = 1 - T2.day; X.night(ctx, night * (1 - (pbo().luz || 0)), now);
+      const T2 = timeInfo(hourNow()), outdoors = Z.layer() === 'surface' || Z.layer() === 'sea', night = outdoors ? 1 - T2.day : 0; if (outdoors) X.night(ctx, night * (1 - (pbo().luz || 0)), now); // cavernas e salas têm luz própria
       { // clima: igual para todos, muda a cada 45 minutos
         const cw = ovr.weather || weatherAt(Date.now() + clockOff); if (cw !== clima) { clima = cw; toast(cw === 'chuva' ? 'Começou a chover! Os peixes raros mordem mais.' : cw === 'neblina' ? 'A neblina chegou. Os peixes raros se aproximam.' : cw === 'nublado' ? 'O céu fechou um pouco.' : 'O tempo abriu.'); }
-        if (clima !== 'limpo') { // um retângulo de cor é barato em qualquer aparelho; só as gotas dependem do desempenho
+        if (clima !== 'limpo' && outdoors) { // um retângulo de cor é barato em qualquer aparelho; só as gotas dependem do desempenho
           ctx.fillStyle = clima === 'chuva' ? 'rgba(20,32,80,.2)' : clima === 'neblina' ? 'rgba(225,232,246,.28)' : 'rgba(30,40,90,.1)'; ctx.fillRect(0, 0, VW, VH);
           if (clima === 'chuva' && Perf.profile.fx >= .4) { ctx.fillStyle = 'rgba(200,230,255,.7)'; const N = Perf.profile.fx >= .8 ? 64 : 34; for (let i = 0; i < N; i++) ctx.fillRect(((i * 137.5 + now * 36) % VW) | 0, ((i * 61.3 + now * 290 + (i % 5) * 40) % VH) | 0, 1, 5); }
         }
       }
-      X.over(ctx, now); }
+      Z.over(ctx, now, night, camX, camY, VW, VH); X.over(ctx, now); }
       // o que dá para fazer aqui
       if (!modal && !fmg) { const a = findAction(); const key = a ? a.kind + (a.node?.id ?? a.chest?.id ?? a.npc?.id ?? (a.ani ? 'a' + a.ani.id : undefined) ?? a.house?.id ?? (a.prop ? a.prop.x + ',' + a.prop.y : '') + (a.kind === 'cast' || a.kind === 'gather' || a.kind === 'foe' ? a.label : '')) : ''; if (key !== (nearAct?._k || '')) { nearAct = a ? { ...a, _k: key } : null; const pr = $('[data-prompt]'); pr.hidden = !nearAct || (!!fish && fish.phase !== 'catch') || !!fmg; if (nearAct) pr.textContent = (matchMedia('(pointer: coarse)').matches ? '' : 'E · ') + nearAct.label; } }
       if (race && ((now * 4) | 0) % 2 === 0) paintRace(); if (((now * 4) | 0) % 2 === 0) drawMini(ts); if ((now | 0) !== statTick) { statTick = now | 0; paintStats(); }
     }
 
     function close(result) {
-      if (closed) return; closed = true; detach3d?.(); r3?.dispose(); X.destroy(); F.destroy(); adminUi?.destroy?.(); offPerf(); cancelAnimationFrame(raf); closeSocket();
+      if (closed) return; closed = true; detach3d?.(); r3?.dispose(); X.destroy(); Z.destroy(); F.destroy(); adminUi?.destroy?.(); offPerf(); cancelAnimationFrame(raf); closeSocket();
       removeEventListener('keydown', keyDn); removeEventListener('keyup', keyUp); removeEventListener('blur', keyOff); removeEventListener('pointerup', relRel); removeEventListener('pointercancel', relRel);
       root.remove(); hooks.onClose?.(result); resolve(result || null);
     }
     const X = createExtras({ root, $, P, TS, MW, T, world, REGIONS, regionIdx, toast, float, sfx, esc, timeInfo, walkable, modalOpen, modalClose, textWidth, drawText, getClima: () => clima, hour: () => ovr.hour, storm: () => (ovr.weather ? ovr.storm : null), season: () => ({ verao: 'Verão', outono: 'Outono', inverno: 'Inverno', primavera: 'Primavera' })[ovr.season] || null, cam: () => ({ x: camX, y: camY, w: VW, h: VH }), fx: () => Perf.profile.fx, busy: () => !!(modal || fmg || fish), send: d => { if (!socket) return false; socket.emit('fx', d); return true; } });
     X.setOthers(others);
     const CITY = createCity({ TS, RW, RH, emit, toast, float, sfx, esc, modalOpen, modalClose, itemImg, afterGain, getInv: () => inv, getProf: () => prof, now: () => Date.now() + clockOff, P, MONEY, PRICE, ITEMS, WM, label, me: () => me, modalIs: n => modal === n, setOtherVeh: (id, v) => { const o = others.get(id); if (o) o.veh = v; }, world, night: () => 1 - timeInfo(hourNow()).day });
+    const Z = createX7({ root, $, P, TS, world, WM, CITY, toast, float, sfx, esc, modalOpen, modalClose, emit, itemImg, label, afterGain, getInv: () => inv, getProf: () => prof, me: () => me, seenReg, aniNow, others: () => others, hourNow, timeInfo, openBench: () => openBench(), touchFoe: (a, st, def, sp) => touchFoe(a, st, def, sp), setPos: (x, y) => { P.x = x; P.y = y; path = null; want = null; held.clear(); lastSent = ''; lastTile = ''; stream(); } });
     const F = createAdmFx({ root, esc, toast, modalOpen, X });
     function bootAdmin() { if (adminUi) return; adminUi = {}; import('./adminpanel.mjs?v=20261125-adm').then(m => { if (closed) { adminUi = null; return; } adminUi = m.createAdminPanel({ root, esc, toast, socket: () => socket }); }).catch(() => { adminUi = null; }); }
     const offPerf = Perf.on(resize); Perf.setLabel('mundo');

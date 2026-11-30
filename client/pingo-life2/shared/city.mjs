@@ -33,6 +33,12 @@ export const VEH = {
   scooter: { name: 'Motoneta', mul: 1.65, kind: 'ride', shape: 'moto', col: '#c78bff', col2: '#6a3aa8', cost: { barraferro: 14, cobre: 8, carvao: 10, cristal: 2 }, lvl: 3, note: 'zum, zum, zum' },
   carro: { name: 'Carrinho de passeio', mul: 1.8, kind: 'ride', shape: 'car', col: '#4e6bff', col2: '#2c3f9e', cost: { barraferro: 24, cobre: 14, cristal: 6, tabua: 12, carvao: 12 }, lvl: 4, note: 'o carro do Pingo' },
   esportivo: { name: 'Esportivo', mul: 2.0, kind: 'ride', shape: 'sport', col: '#ff3a3a', col2: '#9a1a1a', cost: { barraferro: 40, cobre: 24, cristal: 12, estrela: 2, carvao: 20 }, lvl: 5, note: 'o mais veloz que dá para fabricar' },
+  // barcos (lote 7): kind boat; sea 1 = rios, lagos, mar raso e recife; sea 2 = também o mar fundo (alto-mar). mul vale na água.
+  jangada: { name: 'Jangada', mul: 1.0, kind: 'boat', sea: 1, shape: 'raft', col: '#c08a50', col2: '#7a5230', cost: { tabua: 12, corda: 6 }, lvl: 0, price: 700, note: 'atravessa rios, lagos e o mar raso' },
+  canoa: { name: 'Canoa', mul: 1.25, kind: 'boat', sea: 1, shape: 'canoe', col: '#a0703a', col2: '#5e3d22', cost: { tabua: 16, corda: 4, barraferro: 2 }, lvl: 1, price: 1400, note: 'leve e rápida no mar raso' },
+  veleiro: { name: 'Veleiro', mul: 1.45, kind: 'boat', sea: 2, shape: 'sail', col: '#8a5a3a', col2: '#f4f0e0', cost: { tabua: 30, corda: 12, barraferro: 6, cristal: 2 }, lvl: 2, price: 4200, note: 'aguenta o mar fundo: chega a todas as ilhas' },
+  lancha: { name: 'Lancha', mul: 1.8, kind: 'boat', sea: 2, shape: 'speed', col: '#e8505b', col2: '#f4f4ff', cost: { barraferro: 20, cobre: 12, carvao: 10, cristal: 4 }, lvl: 3, price: 9000, note: 'a mais rápida do porto' },
+  navioabissal: { name: 'Navio abissal', mul: 2.1, kind: 'boat', sea: 2, shape: 'ship', col: '#1a3a6a', col2: '#e8e0ff', cost: { escamaabissal: 1, barramitril: 6, tabua: 40, corda: 16 }, lvl: 4, note: 'feito com a escama do Leviatã' },
   // exclusivos dos ovos raros (não dá para fabricar)
   arcoiris: { name: 'Kart arco-íris', mul: 1.7, kind: 'ride', shape: 'kart', col: '#ff6a9a', col2: '#7a4dff', rainbow: true, egg: 'mi', note: 'deixa um rastro colorido' },
   nuvem: { name: 'Carrinho-nuvem', mul: 1.85, kind: 'ride', shape: 'cloud', col: '#e8f4ff', col2: '#9fc8e8', egg: 'ce', note: 'flutua sobre o chão' },
