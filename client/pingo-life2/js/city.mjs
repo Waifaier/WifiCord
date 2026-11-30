@@ -52,6 +52,7 @@ export function createCity(H) {
   const nowMs = () => now();
   function ground(c, t, camX, camY, VW, VH) {
     for (let i = 0; i < LOTS.length; i++) { const l = LOTS[i], [px, py] = abs(l.x, l.y); if (px > camX + VW + 16 || px + 112 < camX || py > camY + VH + 16 || py + 96 < camY) continue; const s = S.lots.get(i); drawLotGround(c, px / TS, py / TS, s?.name || '', s?.uid === H.me(), t); }
+    lotHighlight(c, t);
   }
   function entities(list, vis, t, houses) {
     const ms = nowMs();
@@ -72,6 +73,30 @@ export function createCity(H) {
     for (const r of poolList(houses)) { const x = r.x * TS, y = r.y * TS; if (!vis(x + r.w * 8, y + r.h * 8, r.w * 10)) continue; list.push({ y: y + 1, fn: c => drawPool(c, r, t) }); }
   }
 
+  /* ───── terreno sob o Pingo ─────
+     Antes a escolha usava a distância até o centro de cada terreno a partir dos pés; como o corpo do
+     Pingo aparece ~10px acima dos pés, ao subir de um terreno para o de cima o boneco já estava
+     dentro do de cima mas os pés ainda contavam o de baixo, e o botão comprava o terreno errado.
+     Agora vale o retângulo cercado em que o meio do corpo está (com 10px de folga fora da cerca);
+     entre dois candidatos ganha o de menor distância até a borda, e o escolhido fica contornado. */
+  let lotGap = 0;
+  function lotUnder() {
+    if (!inAurora()) return -1;
+    const px = P.x, py = P.y - 6; let best = -1, bd = 1e9;
+    for (let i = 0; i < LOTS.length; i++) {
+      const [x, y] = abs(LOTS[i].x, LOTS[i].y), x1 = x + 96, y1 = y + 80;
+      const dx = Math.max(x - px, 0, px - x1), dy = Math.max(y - py, 0, py - y1), d = Math.hypot(dx, dy);
+      if (d <= 10 && d < bd) { bd = d; best = i; }
+    }
+    lotGap = bd; return best;
+  }
+  function lotHighlight(c, t) {
+    const i = lotUnder(); if (i < 0) return; const [x, y] = abs(LOTS[i].x, LOTS[i].y), a = .55 + Math.sin(t * 5) * .25;
+    c.save(); c.globalAlpha = a; c.fillStyle = '#ffe36e';
+    c.fillRect(x - 4, y - 4, 104, 2); c.fillRect(x - 4, y + 82, 104, 2); c.fillRect(x - 4, y - 4, 2, 88); c.fillRect(x + 98, y - 4, 2, 88);
+    c.restore();
+  }
+
   /* ───── interações (E) ───── */
   function consider(add, dist, houses) {
     if (!inAurora()) return;
@@ -80,7 +105,7 @@ export function createCity(H) {
     for (const sh of ['aurora1', 'aurora2', 'aurora3', 'aurora4', 'aurora5']) { const q = H.world.props.find(p => p.shop === sh); if (!q) continue; const d = dist((q.x + 3.4) * TS, (q.y + 3.7) * TS); if (d <= 24) add(d - 1, { kind: 'work', b: { id: sh, name: WM.SHOPS[sh].name }, label: `Trabalhar · ${WM.SHOPS[sh].name}` }); }
     for (const b of BOSSES) { const [x, y] = abs(b.x, b.y), d = dist(x + 8, y + 12); if (d <= 36) add(d, { kind: 'boss', boss: b, label: `Falar com ${b.name}` }); }
     const ms = nowMs(); for (const p of PEDS) { const q = pedPos(p, ms), [x, y] = abs(q.x, q.y), d = dist(x, y + 8); if (d <= 26) add(d + 8, { kind: 'ped', ped: p, label: `Conversar com ${p.name}` }); }
-    LOTS.forEach((l, i) => { const [x, y] = abs(l.x, l.y); const cx = x + 48, cy = y + 40, d = dist(cx, cy); if (Math.abs(P.x - cx) <= 56 && Math.abs(P.y - cy) <= 48) { const s = S.lots.get(i); add(d + 10, { kind: 'lot', lot: i, label: !s ? `Terreno à venda (${S.price} ${MONEY})` : s.uid === H.me() ? 'Meu terreno de plantio' : `Terreno de ${s.name}` }); } });
+    { const i = lotUnder(); if (i >= 0) { const s = S.lots.get(i); add(lotGap + 10, { kind: 'lot', lot: i, label: !s ? `Terreno #${i + 1} à venda (${S.price} ${MONEY})` : s.uid === H.me() ? `Meu terreno #${i + 1}` : `Terreno #${i + 1} de ${s.name}` }); } }
     void houses;
   }
   function act(a) {
