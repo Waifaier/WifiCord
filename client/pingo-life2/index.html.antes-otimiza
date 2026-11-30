@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pingo Life</title>
+<link rel="stylesheet" href="style.css?v=20261116-life2h">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="who">
+      <div class="lvl" id="lvl" title="Nível do Pingo">
+        <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="lvl-bg" cx="22" cy="22" r="19"/><circle class="lvl-fg" id="lvl-ring" cx="22" cy="22" r="19" pathLength="100"/></svg>
+        <b id="lvl-n">1</b>
+      </div>
+      <div class="who-text"><strong>Pingo Life</strong><small id="lvl-xp">Carregando…</small></div>
+    </div>
+    <div class="top-right">
+      <button class="icon-btn" id="b-secret" type="button" aria-label="Segredo" title="Segredo" hidden></button>
+      <button class="icon-btn" id="b-full" type="button" aria-label="Tela cheia" title="Tela cheia" hidden></button>
+      <button class="icon-btn" id="b-music" type="button" aria-label="Música" aria-pressed="false"></button>
+      <button class="icon-btn" id="b-sound" type="button" aria-label="Som"></button>
+      <div class="coins" id="coins" aria-live="polite"></div>
+    </div>
+  </header>
+
+  <section class="stage" aria-label="Quarto do Pingo">
+    <div class="stage-frame">
+      <canvas id="scene" aria-label="Quarto do Pingo. Toque no Pingo para fazer carinho."></canvas>
+      <div class="needs" id="needs" role="list" aria-label="Necessidades do Pingo"></div>
+      <div class="toasts" id="toasts" aria-live="polite"></div>
+      <div class="stage-bar" id="stage-bar" hidden></div>
+    </div>
+  </section>
+
+  <section class="side">
+    <div class="panel" id="panel" aria-live="polite"></div>
+  </section>
+
+  <nav class="tabs" id="tabs" aria-label="Seções"></nav>
+  <div id="game-host"></div>
+  <div id="overlay-host"></div>
+</div>
+<script type="module" src="js/main.mjs?v=20261116-life2i"></script>
+</body>
+</html>
