@@ -1,6 +1,6 @@
 require('dotenv').config();
 
-const { restoreFromRemote, startAutoBackup, restoreExtraFile, registerExtraFile } = require('./database/remoteBackup');
+const { restoreFromRemote, startAutoBackup } = require('./database/remoteBackup');
 
 // Tudo que toca o banco (rotas, sockets, sessão, bootstrap do admin) só
 // pode ser exigido (require) DEPOIS que um eventual snapshot do Turso for
@@ -12,29 +12,36 @@ async function bootstrap() {
   await restoreFromRemote();
 
   const path = require('path');
-  const crypto = require('crypto');
+  const { resolveSessionSecret } = require('./session/secret');
   const express = require('express');
   const session = require('express-session');
   const SqliteSessionStore = require('./session/SqliteSessionStore');
   const compression = require('./middleware/compress');
-  const { SQLITE_PATH, UPLOAD_DIR } = require('./storage');
+  const { UPLOAD_DIR, SQLITE_PATH } = require('./storage');
   const http = require('http');
   const { Server: SocketIOServer } = require('socket.io');
 
   const { router: authRouter } = require('./routes/auth');
   const friendsRouter = require('./routes/friends');
+  const directsRouter = require('./routes/directs');
   const serversRouter = require('./routes/servers');
+  const serverMembershipRouter = require('./routes/serverMembership');
   const messagesRouter = require('./routes/messages');
   const economyRouter = require('./routes/economy');
   const bootstrapAdmin = require('../scripts/admin-bootstrap');
   const adminRouter = require('./routes/admin');
+  const wfcRouter = require('./routes/wfc');
   const mediaRouter = require('./routes/media');
   const gamesRouter = require('./routes/games');
   const webrtcRouter = require('./routes/webrtc');
   const pushRouter = require('./routes/push');
   const moderationRouter = require('./routes/moderation');
   const announcementsRouter = require('./routes/announcements');
+  const privacyRouter = require('./routes/privacy');
+  const automodRouter = require('./routes/automod');
   const { initSockets } = require('./sockets');
+  const { startEvidenceRetentionJob } = require('./services/evidenceRetention');
+  startEvidenceRetentionJob(require('./database/db'));
 
   // Identificador único gerado a cada vez que o processo sobe (cada deploy
   // no Render reinicia o processo). O app desktop usa isso pra descobrir
@@ -60,10 +67,7 @@ async function bootstrap() {
   const PORT = process.env.PORT || 3000;
   const HOST = '0.0.0.0';
   const NODE_ENV = process.env.NODE_ENV || 'development';
-  if (NODE_ENV === 'production' && !process.env.SESSION_SECRET) {
-    throw new Error('SESSION_SECRET é obrigatório em produção.');
-  }
-  const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+  const SESSION_SECRET = resolveSessionSecret(process.env);
 
   // Ativa o primeiro administrador através da variável ADMIN_USERNAME
   bootstrapAdmin();
@@ -97,9 +101,13 @@ async function bootstrap() {
       // ✨ NOVO: Aumentado de 7 dias para 90 dias
       maxAge: 90 * 24 * 60 * 60 * 1000, // 90 dias
       secure: NODE_ENV === 'production',
-      sameSite: 'strict', // Segurança adicional
+      // OAuth retorna ao callback por navegação GET iniciada pelo provedor;
+      // Lax envia a sessão nesse top-level redirect e mantém proteção CSRF
+      // para requisições cross-site não seguras.
+      sameSite: 'lax',
     },
   });
+  const csrfOrigin = require('./middleware/csrfOrigin');
 
   // Compressão (gzip/br) do HTML/CSS/JS/JSON: reduz bastante o volume de dados
   // trafegado no celular e acelera o carregamento, sem exigir dependências novas.
@@ -107,6 +115,7 @@ async function bootstrap() {
 
   app.use(express.json({ limit: '10mb' }));
   app.use(sessionMiddleware);
+  app.use(csrfOrigin);
 
   // Serve o index.html (já com ?v=<bootId> nos src/href — ver INDEX_HTML
   // acima) SEM cache, sempre direto do processo atual. Tem que vir ANTES do
@@ -124,7 +133,9 @@ async function bootstrap() {
   // Seguro porque cada deploy muda a URL (?v=) referenciada pelo
   // index.html acima, então uma versão nova nunca fica presa atrás do
   // cache de uma URL antiga.
-  const staticOpts = { maxAge: '1d', etag: true, lastModified: true };
+  // Páginas .html (ex.: /pingo-life2/index.html) sempre revalidam: o app do celular (WebView) não tem
+  // "Ctrl+F5" e ficava preso na página antiga por até 1 dia, carregando scripts velhos.
+  const staticOpts = { maxAge: '1d', etag: true, lastModified: true, setHeaders(res, filePath) { if (/\.html?$/i.test(filePath)) res.setHeader('Cache-Control', 'no-cache'); } };
   app.use(express.static(path.join(__dirname, '..', 'client'), staticOpts));
 
   // Arquivos enviados por usuários (uploads) nunca devem ser interpretados
@@ -150,62 +161,75 @@ async function bootstrap() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/friends', friendsRouter);
+  app.use('/api/directs', directsRouter);
   app.use('/api/servers', serversRouter);
+  app.use('/api/servers', automodRouter);
+  app.use('/api/servers', serverMembershipRouter);
   app.use('/api/messages', messagesRouter);
   app.use('/api/economy', economyRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/wfc', wfcRouter);
   app.use('/api/media', mediaRouter);
   app.use('/api/games', gamesRouter);
+  app.use('/api/pingo-life', require('./routes/pingoLife'));
   app.use('/api/webrtc', webrtcRouter);
   app.use('/api/push', pushRouter);
-  app.use('/api/moderation', moderationRouter);
   app.use('/api/announcements', announcementsRouter);
+  app.use('/api/moderation', moderationRouter);
+  app.use('/api/privacy', privacyRouter);
 
-  // -------------------------------------------------------------------
-  // Jogos > Meia-Lua: Turno da Noite — roda dentro deste MESMO processo e
-  // porta (obrigatório pro plano atual do Render), num namespace Socket.IO
-  // separado (/meia-lua) e API própria (/api/meia-lua). O jogo em si é
-  // ESM ("type":"module" só dentro de games/meia-lua/ — o resto do
-  // WifiCord continua CommonJS igual sempre foi), então é carregado com
-  // import() dinâmico em vez de require(); ver games/meia-lua/server/
-  // integration.js pros detalhes de como ele se encaixa no app/io daqui.
-  // Banco totalmente separado do chat.db, mas na mesma pasta. IMPORTANTE:
-  // o Render não tem Persistent Disk de verdade aqui — quem faz o chat.db
-  // sobreviver a redeploy/restart é o backup remoto pro Turso (ver
-  // server/database/remoteBackup.js). Esse backup só cobria o chat.db até
-  // agora, então o meia-lua.sqlite nascia zerado a cada reinício do
-  // processo — era exatamente o "progresso do jogo sempre volta pro
-  // level 1" relatado. As duas linhas abaixo (restore antes de montar,
-  // registro do backup depois) estendem o mesmo mecanismo pro banco do
-  // jogo, sem mexer no que já funciona pro chat.
+  // O jogo precisa ser montado antes do fallback do chat; caso contrário,
+  // o iframe recebe index.html do WifiCord e mostra outro chat dentro dele.
   const meiaLuaDbPath = path.join(path.dirname(SQLITE_PATH), 'meia-lua.sqlite');
-  await restoreExtraFile(meiaLuaDbPath, 'meia-lua');
+  const { restoreExtraFile, registerExtraFile } = require('./database/remoteBackup');
+  if (!fs.existsSync(meiaLuaDbPath)) await restoreExtraFile(meiaLuaDbPath, 'meia-lua');
   const { mountMeiaLua } = await import('../games/meia-lua/server/integration.js');
   const meiaLua = await mountMeiaLua({ app, io, dbPath: meiaLuaDbPath });
-  registerExtraFile(meiaLuaDbPath, 'meia-lua', () => {
-    // Descarrega o WAL do SQLite do jogo pro arquivo principal antes do
-    // backup ler os bytes — mesma ideia do checkpoint do chat.db logo
-    // abaixo em backupToRemote(), só que aqui a conexão é a do jogo
-    // (ESM, aberta dentro de mountMeiaLua), por isso o callback em vez de
-    // um require direto.
-    meiaLua.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
-  });
-  // A ponte de login único (/api/meia-lua/session, usa a sessão do
-  // WifiCord) precisa ser montada ANTES do router do próprio jogo — os
-  // dois ficam no mesmo prefixo /api/meia-lua, e o router do jogo termina
-  // com um catch-all 404 que nunca repassa adiante pro Express tentar o
-  // próximo (ver o comentário sobre isso em integration.js).
+  app.set('meiaLuaAdminBridge', meiaLua.admin);
   const { createMeiaLuaBridgeRouter } = require('./routes/meiaLua');
   app.use('/api/meia-lua', createMeiaLuaBridgeRouter({ accounts: meiaLua.accounts }));
   app.use('/api/meia-lua', meiaLua.apiRouter);
-
-  // Painel Admin do Meia-Lua — rota própria FORA de /jogos/meia-lua (que é
-  // servida sem autenticação nenhuma pro jogo em si) e fora de /api/meia-
-  // lua (a API pública do jogo). Protegida por requireAuth+admin dentro do
-  // próprio router (ver server/routes/meiaLuaAdmin.js) — tanto a página
-  // quanto toda chamada de API exigem sessão de administrador de verdade.
   const { createMeiaLuaAdminRouter } = require('./routes/meiaLuaAdmin');
   app.use('/admin/meia-lua', createMeiaLuaAdminRouter({ adminBridge: meiaLua.admin }));
+  registerExtraFile(meiaLuaDbPath, 'meia-lua', () => meiaLua.db.exec('PRAGMA wal_checkpoint(FULL)'));
+  // Arquivo inexistente deve ser 404, nunca o HTML do chat.
+  app.use('/jogos/meia-lua', (req, res) => res.status(404).type('text').send('Arquivo do Meia-Lua não encontrado.'));
+
+  try {
+    const User = require('./models/User');
+    const Friendship = require('./models/Friendship');
+    const dbPath = path.join(path.dirname(SQLITE_PATH), 'fendario.sqlite');
+    if (!fs.existsSync(dbPath)) await restoreExtraFile(dbPath, 'fendario');
+    const { mountFendario } = await import('../games/fendario/server/integration.mjs');
+    const fendario = await mountFendario({
+      app, io, express, dbPath,
+      getUser: (id) => User.findById(id),
+      areFriends: (a, b) => Friendship.areFriends(a, b),
+      getIceServers: async () => {
+        const iceServers = [
+          { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+          { urls: 'stun:stun.cloudflare.com:3478' },
+        ];
+        const urls = String(process.env.TURN_URLS || '')
+          .split(',').map((value) => value.trim()).filter(Boolean);
+        if (urls.length) {
+          iceServers.push({
+            urls: urls.length === 1 ? urls[0] : urls,
+            ...(process.env.TURN_USERNAME ? { username: process.env.TURN_USERNAME } : {}),
+            ...(process.env.TURN_CREDENTIAL ? { credential: process.env.TURN_CREDENTIAL } : {}),
+          });
+        }
+        return iceServers;
+      },
+    });
+    registerExtraFile(dbPath, 'fendario', () => fendario.db.exec('PRAGMA wal_checkpoint(FULL)'));
+  } catch (err) {
+    const message = String(err.message || '').split(/\r?\n/, 1)[0]
+      .replace(/(?:[A-Za-z]:[\\/]|https?:\/\/|\/)[^\s'"]+/g, '[omitido]')
+      .replace(/\b(?:token|secret|password|key)\s*[:=]\s*[^\s,;]+/gi, '[omitido]');
+    console.error('[fendario] Falha ao montar o jogo:', err.code || err.name, message);
+  }
+  app.use('/jogos/fendario', (req, res) => res.status(404).type('text').send('Arquivo do Fendário não encontrado.'));
 
   // Usado pelo app desktop pra detectar quando uma nova versão foi
   // publicada (ver desktop-app/main.js). Sem cache nenhum de propósito.
@@ -234,6 +258,10 @@ async function bootstrap() {
 
   io.engine.use(sessionMiddleware);
   initSockets(io);
+  require('./services/wfnaPerks').start({ io }); // foto animada some sem WFNA e volta com ele
+  require('./services/pingoLifeCoop').mountPingoCoop(io);
+  { const casa = require('./services/pingoHouse'), casaDb = require('./database/db'); casa.mountPingoHouse(io, casa.shared(casaDb), casaDb); } // Casa Pingo em tempo real
+  { const mw = require('./services/pingoWorld'), mdb = require('./database/db'), Fr = require('./models/Friendship'), mh = require('./services/pingoHouse'); mw.createPingoWorld(mdb, mh.shared(mdb), (a, b) => Fr.areFriends(a, b)).then(w => { w.mount(io); require('./routes/pingoWorld').attach(w); }).catch(e => console.error('Mundo do Pingo:', e.message)); } // Mundo do Pingo em tempo real
 
   server.listen(PORT, HOST, () => {
     console.log(`Servidor rodando em ${HOST}:${PORT}`);

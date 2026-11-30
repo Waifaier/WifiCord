@@ -1,11 +1,15 @@
 const db = require('../database/db');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
+const NotificationProfile = require('../../client/js/notification-profile');
 
 const SALT_ROUNDS = 10;
 
 function publicUser(user) {
   if (!user) return null;
   return {
+    notificationProfile: NotificationProfile.fromUser(user),
+    cosmetics: require('../services/cosmeticStore').createStore(db).loadout(user.id),
     id: user.id,
     createdAt: user.created_at || null,
     username: user.username,
@@ -17,6 +21,9 @@ function publicUser(user) {
     customStatusText: user.custom_status_text || '', customStatusEmoji: user.custom_status_emoji || '',
     points: Number(user.points || 0), wfna: !!user.wfna, role: user.role || 'user', superEmojiUses: Number(user.super_emoji_uses || 0), superEmojiRemaining: user.wfna ? null : Math.max(0, 10 - Number(user.super_emoji_uses || 0)),
     decoration: user.decoration || null, frame: user.frame || null, settings: user.settings_json ? (()=>{try{return JSON.parse(user.settings_json)}catch(_){return {}}})() : {},
+    isBot: !!user.is_bot,
+    authProvider: user.auth_provider || 'local',
+    hasGoogleLogin: !!user.google_id, hasFacebookLogin: !!user.facebook_id,
   };
 }
 
@@ -63,8 +70,76 @@ const User = {
     return db.prepare('SELECT * FROM users WHERE username = ? AND is_deleted = 0').get(username);
   },
 
+  findByGoogleId(googleId) {
+    return db.prepare('SELECT * FROM users WHERE google_id = ? AND is_deleted = 0').get(googleId);
+  },
+
+  findByFacebookId(facebookId) {
+    return db.prepare('SELECT * FROM users WHERE facebook_id = ? AND is_deleted = 0').get(facebookId);
+  },
+
+  // Gera um @usuario livre a partir do nome/email que o provedor OAuth
+  // mandou, respeitando a mesma regra do cadastro normal (3-32 chars,
+  // letras/números/_). Tenta o nome "limpo" primeiro e só cai pra sufixo
+  // numérico se já estiver em uso.
+  generateUniqueUsername(seed) {
+    let base = String(seed || 'usuario')
+      .normalize('NFD').replace(/[̀-ͯ]/g, '') // remove acentos
+      .toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 24);
+    if (base.length < 3) base = (base + 'usuario').slice(0, 24);
+    let candidate = base;
+    let attempts = 0;
+    while (User.findByUsername(candidate)) {
+      attempts += 1;
+      candidate = `${base}${Math.floor(1000 + Math.random() * 9000)}`.slice(0, 32);
+      if (attempts > 25) { candidate = `${base}${Date.now()}`.slice(0, 32); break; }
+    }
+    return candidate;
+  },
+
+  // Vincula um login social a uma conta JÁ existente (mesmo email de uma
+  // conta criada por senha, por exemplo) — assim a pessoa pode entrar tanto
+  // pela senha quanto pelo Google/Facebook na mesma conta.
+  linkOAuth(id, provider, providerId) {
+    const col = provider === 'google' ? 'google_id' : 'facebook_id';
+    db.prepare(`UPDATE users SET ${col} = ? WHERE id = ? AND is_deleted = 0`).run(providerId, id);
+    return User.findById(id);
+  },
+
+  // Cria uma conta nova a partir de um login Google/Facebook. Nunca tem
+  // senha de verdade — mesmo truque já usado pra conta do bot Pingo
+  // (ver server/services/pingoBot.js): um hash de um valor aleatório que
+  // nunca é mostrado nem aceito de volta, só pra satisfazer a coluna
+  // password_hash NOT NULL sem abrir uma conta "sem segurança nenhuma".
+  createFromOAuth({ provider, providerId, email, displayName }) {
+    const col = provider === 'google' ? 'google_id' : 'facebook_id';
+    const randomPassword = crypto.randomBytes(24).toString('hex');
+    const hash = bcrypt.hashSync(randomPassword, SALT_ROUNDS);
+    const username = User.generateUniqueUsername(displayName || (email || '').split('@')[0] || provider);
+    const finalDisplayName = String(displayName || username).trim().slice(0, 64) || username;
+    const stmt = db.prepare(`
+      INSERT INTO users (username, email, password_hash, display_name, status, is_deleted, deleted_at, auth_provider, ${col})
+      VALUES (?, ?, ?, ?, 'online', 0, NULL, ?, ?)
+    `);
+    const info = stmt.run(username, email, hash, finalDisplayName, provider, providerId);
+    if (!info.lastInsertRowid) throw new Error(`Falha ao criar conta via ${provider}: ID não gerado`);
+    const newUser = User.findById(info.lastInsertRowid);
+    if (!newUser) throw new Error(`Falha ao criar conta via ${provider}: não conseguiu recuperar dados`);
+    return newUser;
+  },
+
   verifyPassword(user, password) {
     return user && bcrypt.compareSync(password, user.password_hash);
+  },
+
+  hashPassword(password) {
+    return bcrypt.hashSync(password, SALT_ROUNDS);
+  },
+
+  setPassword(id, password) {
+    const hash = User.hashPassword(password);
+    const result = db.prepare('UPDATE users SET password_hash=? WHERE id=? AND is_deleted=0').run(hash, Number(id));
+    return result.changes === 1;
   },
 
   setStatus(id, status) { 
@@ -107,6 +182,8 @@ const User = {
 
   setWFNA(id, value) { 
     db.prepare('UPDATE users SET wfna=? WHERE id=? AND is_deleted = 0').run(value?1:0,id); 
+    // foto animada: congela (PNG) sem WFNA e volta ao GIF quando o WFNA volta — ver services/wfnaPerks.js
+    require('../services/wfnaPerks').onWfnaChanged(id, !!value);
     return User.findById(id); 
   },
 
@@ -157,11 +234,14 @@ const User = {
   },
 
   setAvatar(id, avatarUrl) { 
-    db.prepare('UPDATE users SET avatar_url = ? WHERE id = ? AND is_deleted = 0').run(avatarUrl || null, id); 
+    db.prepare('UPDATE users SET avatar_url = ?, avatar_gif_url = NULL WHERE id = ? AND is_deleted = 0').run(avatarUrl || null, id); 
+    require('../services/wfnaPerks').onWfnaChanged(id, !!(db.prepare('SELECT wfna FROM users WHERE id = ?').get(id)||{}).wfna); // sem WFNA, foto animada já entra parada
   },
 
   updateProfile(id, { displayName, avatarUrl, bannerUrl, bio }) {
-    db.prepare('UPDATE users SET display_name = ?, avatar_url = ?, banner_url = ?, bio = ? WHERE id = ? AND is_deleted = 0').run(displayName, avatarUrl || null, bannerUrl || null, bio || '', id);
+    // avatar_gif_url (o GIF guardado de quem está sem WFNA) só é descartado se a foto realmente mudou
+    db.prepare("UPDATE users SET display_name = ?, avatar_gif_url = CASE WHEN COALESCE(avatar_url,'') = COALESCE(?,'') THEN avatar_gif_url ELSE NULL END, avatar_url = ?, banner_url = ?, bio = ? WHERE id = ? AND is_deleted = 0").run(displayName, avatarUrl || null, avatarUrl || null, bannerUrl || null, bio || '', id);
+    require('../services/wfnaPerks').onWfnaChanged(id, !!(db.prepare('SELECT wfna FROM users WHERE id = ?').get(id)||{}).wfna); // sem WFNA, foto animada já entra parada
     return User.findById(id);
   },
 

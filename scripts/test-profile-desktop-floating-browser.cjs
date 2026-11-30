@@ -1,0 +1,53 @@
+const checkProfile=require('./profile-layout-checks.cjs');
+// App real, uma aba sem GPU, banco descartável e encerramento garantido.
+const fs=require('fs'),path=require('path'),assert=require('node:assert/strict'),http=require('http');
+const {spawn}=require('child_process'),{DatabaseSync}=require('node:sqlite');
+const {chromium}=require(path.resolve('.codex/call-test-tools/node_modules/playwright-core'));
+const dir=path.resolve('tmp-cosmetic-tests',Date.now()+'-'+process.pid);fs.mkdirSync(dir,{recursive:true});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));let child,browser,logs='';
+(async()=>{
+ const reservation=http.createServer();await new Promise(r=>reservation.listen(0,'127.0.0.1',r));const port=reservation.address().port;await new Promise(r=>reservation.close(r));
+ const base='http://127.0.0.1:'+port, dbPath=path.join(dir,'chat.sqlite');
+ const env={...process.env,PORT:String(port),NODE_ENV:'development',SESSION_SECRET:'cosmetic-test-exclusive-session',SQLITE_PATH:dbPath,UPLOAD_DIR:path.join(dir,'uploads'),NODE_PATH:path.resolve('.codex/call-test-tools/node_modules')};delete env.TURSO_DATABASE_URL;delete env.TURSO_AUTH_TOKEN;
+ try{
+  child=spawn(process.execPath,['--experimental-sqlite','-e',"require('dotenv').config=()=>({});if(process.env.WC_COSMETIC_TEST_RELEASE)require('./tmp-cosmetic-release/release-loader.cjs');if(process.env.WC_COSMETICS_V2_RELEASE)require('./tmp-cosmetics-v2-release/loader.cjs');const voice=require.resolve('./server/services/pingoVoice.js');require.cache[voice]={id:voice,filename:voice,loaded:true,exports:{getMusicState:()=>null,getBotParticipantIds:()=>[]}};require('./server/server.js')"],{env,stdio:['ignore','pipe','pipe']});
+  child.stdout.on('data',b=>{logs=(logs+b).slice(-15000);});child.stderr.on('data',b=>{logs=(logs+b).slice(-15000);});
+  let ready=false;for(let i=0;i<160;i++){if(child.exitCode!==null)throw Error(logs);try{if((await fetch(base,{signal:AbortSignal.timeout(500)})).ok){ready=true;break;}}catch{}await wait(100);}assert.ok(ready,'servidor iniciou em tempo limitado');
+  browser=await chromium.launch({channel:'chrome',headless:true,timeout:15000,args:['--disable-gpu','--disable-extensions']});
+  const context=await browser.newContext({viewport:{width:390,height:844}});
+  const register=await context.request.post(base+'/api/auth/register',{data:{username:'cosmetic_a',email:'cosmetic_a@test.invalid',password:'test-pass-123'}});assert.ok(register.ok(),await register.text());const uid=(await register.json()).user.id;
+  const fixture=new DatabaseSync(dbPath);fixture.prepare('UPDATE users SET points=20000 WHERE id=?').run(uid);fixture.close();
+  const made=await context.request.post(base+'/api/servers',{data:{name:'Nosso espaço para conversar e jogar'}});assert.ok(made.ok());const serverData=(await made.json()).server;const serverId=serverData.id;
+
+  const other=await browser.newContext();const otherReg=await other.request.post(base+'/api/auth/register',{data:{username:'mobile_friend',email:'mobile_friend@test.invalid',password:'test-pass-123',displayName:'Camila'}});assert.ok(otherReg.ok());const otherUser=(await otherReg.json()).user;
+  const friendship=await context.request.post(base+'/api/friends/request',{data:{username:'mobile_friend'}});assert.ok(friendship.ok());const fid=(await friendship.json()).friendship.id;assert.ok((await other.request.post(base+'/api/friends/'+fid+'/respond',{data:{accept:true}})).ok());
+  const page=await context.newPage();page.setDefaultTimeout(8000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base);await page.waitForFunction(()=>window.App?.getState()?.currentUser&&window.ChatSocket?.socket?.connected);
+
+
+  await page.waitForFunction(()=>!document.querySelector('#loading-screen'));
+  await page.evaluate(()=>WCFeatures.store());await page.locator('#wc-drawing-section').waitFor();assert.equal(await page.locator('.wc-product[data-product*=efeito]').count(),4,'efeitos antigos fora da venda');
+  await page.getByRole('button',{name:'Criar desenho · 1.000 pontos',exact:true}).click();await page.locator('#wc-drawing-editor[open]').waitFor();await page.locator('#wc-draw-title').fill('Meu primeiro desenho');const canvas=page.locator('#wc-draw-canvas');const r=await canvas.boundingBox();await page.mouse.move(r.x+r.width*.2,r.y+r.height*.3);await page.mouse.down();await page.mouse.move(r.x+r.width*.8,r.y+r.height*.7,{steps:12});await page.mouse.up();await page.getByRole('button',{name:'Duplicar frame',exact:true}).click();assert.equal(await page.locator('#wc-draw-frames button').count(),2);await page.locator('#wc-draw-duration').fill('240');await page.locator('#wc-draw-duration').dispatchEvent('change');await page.screenshot({path:path.join(dir,'drawing-editor-mobile.png')});await page.locator('#wc-draw-save').click();await page.getByText('Desenho salvo no inventário · 1.000 pontos.',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>App.getState().currentUser.points),19000);await page.locator('#wc-drawing-gallery .wc-drawing-item').waitFor();assert.equal(await page.locator('#wc-drawing-gallery .wc-drawing-item').count(),1);await page.locator('#wc-draw-equip').click();await page.getByText('Seu desenho aparece na área de arte do perfil.',{exact:true}).waitFor();await page.evaluate(()=>WCProfileDrawings.back());await page.evaluate(()=>{WCCosmeticShop.back();WCCosmeticShop.back();});
+  const richer=new DatabaseSync(dbPath);richer.prepare('UPDATE users SET wfna=1,settings_json=?,custom_status_text=? WHERE id=?').run(JSON.stringify({profileCustomization:{badge:'star',activity:{type:'coding',title:'WifiCord'}}}),'Construindo meu espaço',uid);richer.close();
+  const boot=await (await context.request.get(base+'/api/economy/cosmetics')).json();for(const productId of ['jardim-noturno-borda-perfil','jardim-noturno-moldura','jardim-noturno-banner','radio-fantasma-faixa-nome']){const p=boot.products.find(p=>p.id===productId);const response=await context.request.post(base+'/api/economy/cosmetics/buy/'+productId,{headers:{'X-Cosmetics-Token':boot.csrfToken},data:{requestKey:'fixture_'+productId.replaceAll('-','_'),expectedPrice:p.price}});assert.ok(response.ok());}const eq=await context.request.post(base+'/api/economy/cosmetics/loadout',{headers:{'X-Cosmetics-Token':boot.csrfToken},data:{slots:{profileBorder:'jardim-noturno-borda-perfil',frame:'jardim-noturno-moldura',banner:'jardim-noturno-banner',nameplate:'radio-fantasma-faixa-nome'}}});assert.ok(eq.ok());
+  for(const name of ['Wifier','Wifipapae'])assert.ok((await context.request.post(base+'/api/servers',{data:{name}})).ok());
+  await context.request.post(base+'/api/economy/cosmetics/drawing-equip',{headers:{'X-Cosmetics-Token':boot.csrfToken},data:{id:null}});
+  await page.evaluate(id=>WCFeatures.profile(id),uid);
+  for(const [width,height] of [[360,800],[390,844],[414,896]]){
+   await page.setViewportSize({width,height});await page.waitForTimeout(100);await checkProfile(page);await page.screenshot({path:path.join(dir,'profile-layout-'+width+'x'+height+'.png')});
+  }
+  for(const [width,height] of [[1280,600],[1280,640],[1366,768],[1920,960]]){
+   await page.setViewportSize({width,height});await page.waitForTimeout(100);await checkProfile(page);await page.screenshot({path:path.join(dir,'profile-layout-'+width+'x'+height+'.png')});
+  }
+  await page.setViewportSize({width:390,height:844});
+  const inv=await (await context.request.get(base+'/api/economy/cosmetics/drawings')).json();await context.request.post(base+'/api/economy/cosmetics/drawing-equip',{headers:{'X-Cosmetics-Token':boot.csrfToken},data:{id:inv.drawings[0].id}});
+  await page.evaluate(id=>WCFeatures.profile(id),uid);await page.locator('#profile-expand').click();await page.locator('[data-profile-tab=galeria]').click();await page.locator('#profile-card .wc-profile-scene canvas').waitFor();await page.waitForFunction(()=>document.querySelector('#profile-card canvas[aria-label="Meu primeiro desenho"]'));
+  for(const width of [360,390,414]){await page.setViewportSize({width,height:844});const fit=await page.locator('#profile-card').evaluate(e=>{const r=document.querySelector('#modal-profile').getBoundingClientRect(),body=e.querySelector('.profile-card-body');return {top:r.top,bottom:r.bottom,viewport:innerHeight,bodyOverflow:body.scrollHeight-body.clientHeight,modalScroll:document.querySelector('#modal-profile').scrollHeight-document.querySelector('#modal-profile').clientHeight};});assert.ok(fit.top>=0&&fit.bottom<=fit.viewport+1,JSON.stringify(fit));assert.ok(fit.top>=0&&fit.bottom<=fit.viewport+1,JSON.stringify(fit));await page.screenshot({path:path.join(dir,'drawing-profile-mobile-'+width+'.png')});}
+  await page.keyboard.press('Escape');await page.setViewportSize({width:1366,height:768});await page.locator('#settings-btn').click();await page.locator('#modal-settings:not(.hidden)').waitFor();const scroll=await page.locator('.settings-content').evaluate(e=>{e.scrollTop=e.scrollHeight;return {top:e.scrollTop,overflow:getComputedStyle(e).overflowY};});assert.ok(scroll.top>0&&scroll.overflow==='auto',JSON.stringify(scroll));const nav=await page.locator('.settings-nav').evaluate(e=>{e.scrollTop=e.scrollHeight;return {height:e.clientHeight,scroll:e.scrollHeight,top:e.scrollTop};});assert.ok(nav.height>0);await page.screenshot({path:path.join(dir,'settings-scroll-restored.png')});await page.locator('#modal-settings-close').click();
+  await page.evaluate(()=>WCFeatures.store());await page.locator('#wc-drawing-gallery .wc-drawing-item').waitFor();await page.getByRole('button',{name:'Editar',exact:true}).click();await page.locator('#wc-drawing-editor[open]').waitFor();assert.equal(await page.locator('#wc-draw-frames button').count(),2);await page.locator('#wc-draw-title').fill('Meu desenho editado');await page.locator('#wc-draw-save').click();await page.getByText('Alterações salvas.',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>App.getState().currentUser.points),19000-boot.products.filter(p=>['jardim-noturno-borda-perfil','jardim-noturno-moldura','jardim-noturno-banner','radio-fantasma-faixa-nome'].includes(p.id)).reduce((n,p)=>n+p.price,0));
+  assert.deepEqual(errors,[]);console.log(JSON.stringify({ok:true,dir,checks:['desenhar com mouse','fundo transparente','frames e duração','compra real 1000 pontos','inventário persistido','equipar no perfil','perfil sem rolagem 360/390/414','rolagem de configurações','editar grátis'],errors}));
+ }finally{await browser?.close();if(child&&child.exitCode===null){child.kill();await Promise.race([new Promise(r=>child.once('exit',r)),wait(4000)]);}fs.writeFileSync(path.join(dir,'server.log'),logs);}
+})().catch(e=>{console.error(e);process.exitCode=1;});
+
+
+

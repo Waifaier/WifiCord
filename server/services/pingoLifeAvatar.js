@@ -1,0 +1,3 @@
+'use strict';
+function createAvatar(db){db.exec(`CREATE TABLE IF NOT EXISTS pingo_avatar(user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,color TEXT NOT NULL DEFAULT 'cyan',badge TEXT NOT NULL DEFAULT 'none')`);return {get(user){return db.prepare('SELECT color,badge FROM pingo_avatar WHERE user_id=?').get(user)||{color:'cyan',badge:'none'}},set(user,color,badge){if(!['cyan','rose','gold'].includes(color)||!['none','star'].includes(badge)){const e=new Error('Aparência inválida.');e.status=400;throw e}db.prepare('INSERT INTO pingo_avatar(user_id,color,badge) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET color=excluded.color,badge=excluded.badge').run(user,color,badge);return {color,badge}}}}
+module.exports={createAvatar};
