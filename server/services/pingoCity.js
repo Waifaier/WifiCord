@@ -70,6 +70,10 @@ function createCity(env) {
       if (!atWork(j.at, 3.2)) return safe(ack, { error: 'Vá até a porta do estabelecimento (ou entre e vá até o balcão) para trabalhar.' });
       const tot = totalShifts(uid); if (tot < j.req) return safe(ack, { error: `Esse cargo exige ${j.req} turnos de experiência no total (você tem ${tot}).` });
       if (j.needVeh) { const v = equipped(uid); if (!v || C.VEH[v].kind !== j.needVeh) return safe(ack, { error: 'Para esse emprego você precisa de um veículo equipado.' }); }
+      { const need = C.JOB_NEED[j.id] || {}, p = loadProf(uid);
+        if (need.skill && W.skillLevel(p.skills[need.skill[0]] || 0) < need.skill[1]) return safe(ack, { error: `Esse emprego pede ${W.SKILLS[need.skill[0]]} nível ${need.skill[1]}.` });
+        if (need.tool && (p.tools[need.tool[0]] || 1) < need.tool[1]) return safe(ack, { error: `Esse emprego pede ${W.TOOLS[need.tool[0]].name} de ${W.TIER_NAME[need.tool[1]]} ou melhor.` });
+        if (need.item) { const have = inv(uid), miss = Object.entries(need.item).filter(([k, n]) => (k === '@peixe' ? W.FISH_LIST.reduce((a, f) => a + (have[f] || 0), have.peixe || 0) : have[k] || 0) < n); if (miss.length) return safe(ack, { error: 'Faltam materiais para o turno: ' + miss.map(([k, n]) => `${n} ${k === '@peixe' ? 'peixes' : W.ITEMS[k][0]}`).join(', ') + '.' }); } }
       const t = clock(), cd = (lastDone.get(j.id) || 0) + C.WORK.cd * 1000 - t; if (cd > 0) return safe(ack, { error: `Descanse ${Math.ceil(cd / 1000)} s antes do próximo turno.` });
       shift = { job: j.id, t0: t }; safe(ack, { ok: true, job: j.id, game: j.game, secs: j.secs, verb: j.verb, seed: Math.floor(rnd() * 1e9) });
     });
@@ -83,17 +87,18 @@ function createCity(env) {
       if (el > C.WORK.maxSecs * 1000) return safe(ack, { error: 'O turno demorou demais e foi cancelado.' });
       if (!atWork(j.at, 4.2)) return safe(ack, { error: 'Você saiu do local de trabalho.' });
       const score = clamp(Number(d?.score) || 0, 0, 1), n = workN(uid)[j.id] || 0, rank = W.careerOf(n), a = recent(uid), over = a.length >= C.WORK.hourCap;
-      let bonus = petB(uid).salario || 0; if (j.needVeh) { const v = equipped(uid); if (v) bonus += (C.VEH[v].mul - 1) * .4; }
+      const needIt = C.JOB_NEED[j.id]?.item || null; let bonus = (petB(uid).salario || 0) + (needIt ? C.JOB_ITEM_BONUS : 0); if (j.needVeh) { const v = equipped(uid); if (v) bonus += (C.VEH[v].mul - 1) * .4; }
       let pay = C.payOf(j, score, rank.mul, bonus); if (over) pay = Math.max(1, Math.round(pay * C.WORK.overMul));
       let rank2; try {
         tx(() => {
+          if (needIt) take(uid, needIt); // os materiais do turno são gastos no fim (se faltar, o turno não paga)
           const p = loadProf(uid); p.bolotas += pay; saveProf(uid, p);
           db.prepare('INSERT INTO pingo_city_work(user_id,job,n) VALUES(?,?,1) ON CONFLICT(user_id,job) DO UPDATE SET n=n+1').run(uid, j.id);
           addColl(uid, 'job:done'); rank2 = W.careerOf(n + 1);
         });
       } catch (e) { return safe(ack, { error: e.message }); }
       a.push(t); lastDone.set(j.id, t);
-      safe(ack, { ok: true, pay, score, over, rank: rank2, promoted: rank2.lv > rank.lv ? rank2.name : null, work: workOut(uid), prof: c.profOut(uid) });
+      safe(ack, { ok: true, pay, score, over, inv: inv(uid), rank: rank2, promoted: rank2.lv > rank.lv ? rank2.name : null, work: workOut(uid), prof: c.profOut(uid) });
     });
 
     /* terrenos */

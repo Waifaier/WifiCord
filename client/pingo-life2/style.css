@@ -246,3 +246,17 @@ body.titan-on, body.titan-on * { cursor: none !important; }
 .gained { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .gained b { flex-basis: 100%; font-size: 13px; } .redeem { gap: 10px; }
 
 .xchg { gap: 10px; } .xrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .xrow b { font: 400 18px var(--display); } .xchg .row { display: flex; gap: 8px; } .xchg input[type=number] { flex: 1; min-width: 0; }
+
+/* ═════════ lote 7: interface do Pingo Life em pixel art ═════════ */
+@font-face { font-family: 'PixelPingo'; src: url('assets/fonts/PixelifySans-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'PixelPingo'; src: url('assets/fonts/PixelifySans-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+:root { --px-ink: #171433; }
+.top strong, .tab, .btn, .chip, .pill, .coins, .card h4, .sec-head, .lvl b, .toast, .namecard, .modal h3, .game-top { font-family: 'PixelPingo', 'Lilita One', system-ui, sans-serif; letter-spacing: .02em; }
+.btn, .icon-btn, .tab, .chip, .pill, .card, .panel, .toast, .item, .quest, .game-card, .stage-frame, .namecard, .modal > * { border-radius: 0 !important; }
+.btn, .icon-btn, .tab { box-shadow: 0 -3px 0 0 var(--px-ink), 0 3px 0 0 var(--px-ink), -3px 0 0 0 var(--px-ink), 3px 0 0 0 var(--px-ink), inset 0 3px 0 rgba(255,255,255,.18), inset 0 -3px 0 rgba(0,0,0,.28) !important; }
+.btn:active, .icon-btn:active, .tab:active { transform: translateY(2px); }
+.card, .panel, .item, .quest, .game-card { box-shadow: 0 0 0 3px var(--px-ink), 4px 4px 0 3px rgba(0,0,0,.25) !important; background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.02) 0 2px, transparent 2px 4px); }
+.stage-frame { box-shadow: 0 0 0 4px var(--px-ink), 0 0 0 7px #c08a50, 7px 7px 0 4px rgba(0,0,0,.3) !important; }
+.need, .bar, .prog { border-radius: 0 !important; image-rendering: pixelated; }
+.need i, .bar i, .prog i { border-radius: 0 !important; background-image: repeating-linear-gradient(90deg, transparent 0 7px, rgba(0,0,0,.3) 7px 8px); }
+#scene, .game-cv { image-rendering: pixelated; }

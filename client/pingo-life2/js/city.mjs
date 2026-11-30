@@ -1,6 +1,6 @@
 // Mundo do Pingo — Cidade Aurora no navegador: prédios, gente, empregos (minijogos), terrenos, veículos e carrinho de venda.
 // O servidor decide tudo; aqui só se desenha e se conversa com ele. Recebe do world.mjs as ferramentas de que precisa (H).
-import { BUILDINGS, BOSSES, PEDS, pedPos, LOTS, LOT, LOT_CROPS, FARM_NAMES, JOBS, jobOf, buildingOf, VEH, vehItem, payOf, lotSlot } from '../shared/city.mjs?v=20261201-mares7';
+import { JOB_NEED, BUILDINGS, BOSSES, PEDS, pedPos, LOTS, LOT, LOT_CROPS, FARM_NAMES, JOBS, jobOf, buildingOf, VEH, vehItem, payOf, lotSlot } from '../shared/city.mjs?v=20261201-mares7';
 import { buildingSprite, lightWindows, drawLotGround, drawCrop, drawVehicle, drawPool, inPool, drawSwim, spr } from './city-art.mjs?v=20261201-mares7';
 import { drawBoat } from './world-art-x.mjs?v=20261201-mares7';
 import { drawPixelPingo } from './pingo-pixel.mjs?v=20261118-pixel1';
@@ -127,8 +127,11 @@ export function createCity(H) {
   function openWork(b) {
     const jobs = JOBS.filter(j => j.at === b.id), inv = getInv();
     const rows = jobs.map(j => {
-      const r = rankOf(j.id), pay = payOf(j, .8, r.mul), lock = S.work.total < j.req, veh = j.needVeh && !(S.veh.eq && VEH[S.veh.eq]?.kind === j.needVeh);
-      return `<div class="w-rec"><div><b>${esc(j.name)}</b><span class="muted">${esc(j.verb)}. Cargo: <b>${esc(r.name)}</b> (${r.n} ${r.n === 1 ? 'turno' : 'turnos'}, ×${r.mul}).</span><div class="w-costs">${money('~' + pay)}${j.req ? `<span class="muted">exige ${j.req} turnos no total</span>` : ''}${j.needVeh ? '<span class="muted">exige veículo equipado</span>' : ''}</div></div><button class="btn ${lock || veh ? '' : 'primary'}" data-city="work:${j.id}" ${lock || veh ? 'disabled' : ''}>${lock ? 'Bloqueado' : veh ? 'Sem veículo' : 'Trabalhar'}</button></div>`;
+      const r = rankOf(j.id), need = JOB_NEED[j.id] || {}, pr = getProf(), sk = need.skill && WM.skillLevel(pr.skills?.[need.skill[0]] || 0) < need.skill[1], tl = need.tool && (pr.tools?.[need.tool[0]] || 1) < need.tool[1];
+      const haveOf = k => (k === '@peixe' ? WM.FISH_LIST.reduce((a, f) => a + (inv[f] || 0), inv.peixe || 0) : inv[k] || 0), itMiss = need.item && Object.entries(need.item).some(([k, n]) => haveOf(k) < n);
+      const pay = payOf(j, .8, r.mul, need.item ? .35 : 0), lock = S.work.total < j.req || sk || tl || itMiss, veh = j.needVeh && !(S.veh.eq && VEH[S.veh.eq]?.kind === j.needVeh);
+      const reqHtml = [need.skill ? `<span class="w-chip ${sk ? 'no' : 'ok'}">${esc(WM.SKILLS[need.skill[0]])} nv ${need.skill[1]}</span>` : '', need.tool ? `<span class="w-chip ${tl ? 'no' : 'ok'}">${esc(WM.TOOLS[need.tool[0]].name)} de ${esc(WM.TIER_NAME[need.tool[1]])}</span>` : '', ...Object.entries(need.item || {}).map(([k, n]) => `<span class="w-chip ${haveOf(k) >= n ? 'ok' : 'no'}">${itemImg(k === '@peixe' ? 'lambari' : k)}${haveOf(k)}/${n} ${esc(k === '@peixe' ? 'peixes' : ITEMS[k][0])}</span>`), need.item ? '<span class="muted">gasta no turno · paga +35%</span>' : ''].join('');
+      return `<div class="w-rec"><div><b>${esc(j.name)}</b><span class="muted">${esc(j.verb)}. Cargo: <b>${esc(r.name)}</b> (${r.n} ${r.n === 1 ? 'turno' : 'turnos'}, ×${r.mul}).</span><div class="w-costs">${money('~' + pay)}${j.req ? `<span class="muted">exige ${j.req} turnos no total</span>` : ''}${j.needVeh ? '<span class="muted">exige veículo equipado</span>' : ''}${reqHtml}</div></div><button class="btn ${lock || veh ? '' : 'primary'}" data-city="work:${j.id}" ${lock || veh ? 'disabled' : ''}>${S.work.total < j.req ? 'Bloqueado' : lock ? 'Falta algo' : veh ? 'Sem veículo' : 'Trabalhar'}</button></div>`;
     }).join('');
     void inv; modalOpen(`<h3>${esc(b.name)}</h3><p class="muted">Cada turno é um minijogo curto: quanto melhor você for, mais Bolotas ganha. Você tem experiência de <b>${S.work.total}</b> turnos no total e ${S.work.left} turnos pagos por hora restantes.</p><div class="w-bag">${rows || '<p class="muted">Sem vagas aqui agora.</p>'}</div><div class="w-row"><button class="btn" data-close>Fechar</button></div>`, 'work');
   }
@@ -139,15 +142,35 @@ export function createCity(H) {
   }
   const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
   const SEQC = [['#e8505b', 'Q'], ['#4e6bff', 'W'], ['#3aa57a', 'A'], ['#ffc83d', 'S']];
+  // cena do trabalho: o Pingo no prédio, fazendo a tarefa (reage a cada ação do minijogo)
+  const SCENE = { padaria: ['#e8b86a', 'bread'], restaurante: ['#d9a07a', 'dish'], hotel: ['#c8d0f0', 'bed'], banco: ['#cfd4e0', 'coin'], correios: ['#ffd36e', 'mail'], biblioteca: ['#b98a5a', 'book'], hospital: ['#e8f0f8', 'cross'], escola: ['#c8e8c0', 'book'], bombeiros: ['#ff8a6a', 'fire'], delegacia: ['#9ab0e0', 'star'], teatro: ['#c86a8a', 'star'], estudio: ['#2a2d3a', 'cam'], oficina: ['#9aa0b4', 'gear'], rodoviaria: ['#ffd36e', 'bus'], construtora: ['#e0a060', 'brick'], laboratorio: ['#bfe8ff', 'flask'], floricultura: ['#ffb0d8', 'flower'], lojaveiculos: ['#e8505b', 'car'] };
+  const ICOL = ['#e8505b', '#ffd34d', '#6ff0b8', '#7a8cff'];
+  function drawScene(cv, j, st, el, dur, t) {
+    if (!cv) return; const c = cv.getContext('2d'), W = cv.width, H = cv.height, [wall, ic] = SCENE[j.at] || ['#e8d8b0', 'star'];
+    c.imageSmoothingEnabled = false; c.fillStyle = wall; c.fillRect(0, 0, W, H); c.fillStyle = 'rgba(0,0,0,.08)'; for (let x = 0; x < W; x += 12) c.fillRect(x, 0, 1, 52);
+    c.fillStyle = '#8a5a3a'; c.fillRect(0, 52, W, H - 52); c.fillStyle = '#a0703a'; for (let x = 0; x < W; x += 16) c.fillRect(x, 52, 15, 3);
+    c.fillStyle = '#5e3d22'; c.fillRect(110, 40, 70, 14); c.fillStyle = '#c08a50'; c.fillRect(110, 38, 70, 4); // balcão
+    const prog = Math.min(1, el / dur), bob = Math.round(Math.sin(t * 10) * (st.pop > 0 ? 2 : .6)) - Math.round(st.pop * 4);
+    const g = j.game; let px = 56;
+    if (g === 'taps') { for (let i = 0; i < Math.min(12, Math.floor(st.taps / Math.max(1, st.need / 12))); i++) { c.fillStyle = ICOL[i % 4]; c.fillRect(124 + (i % 4) * 12, 32 - Math.floor(i / 4) * 6, 10, 5); } }
+    else if (g === 'timing') { c.fillStyle = '#3a3a4a'; c.fillRect(8, 30, W - 16, 4); const x = 8 + st.pos * (W - 26); c.fillStyle = ICOL[st.round % 4]; c.fillRect(x, 22, 10, 8); px = 8 + st.pos * (W - 40); }
+    else if (g === 'hold') { c.fillStyle = '#ffffff'; c.fillRect(140, 16, 18, 22); c.fillStyle = '#7a4a28'; c.fillRect(141, 37 - Math.round(st.hv * 20), 16, Math.round(st.hv * 20)); c.fillStyle = '#3aa57a'; c.fillRect(160, 37 - Math.round((st.zoneC + st.zoneW / 2) * 20), 3, Math.round(st.zoneW * 20)); }
+    else if (g === 'seq') { for (let i = 0; i < 4; i++) { c.fillStyle = ICOL[i]; c.fillRect(112 + i * 17, 24, 14, 12); } }
+    else if (g === 'catch') { for (const it of st.items) { c.fillStyle = ICOL[it.k]; c.fillRect(Math.round(it.x * W) - 4, Math.round(it.y * 70), 8, 7); c.fillStyle = 'rgba(255,255,255,.6)'; c.fillRect(Math.round(it.x * W) - 3, Math.round(it.y * 70), 2, 2); } px = st.cx * W; c.fillStyle = '#c08a50'; c.fillRect(px - 14, 60, 28, 6); c.fillStyle = '#8a5a2a'; c.fillRect(px - 14, 66, 28, 2); }
+    // ícone do prédio no alto
+    c.fillStyle = '#ffffff'; c.fillRect(6, 6, 22, 14); c.fillStyle = '#1c1f3a'; c.fillRect(7, 7, 20, 12); c.fillStyle = ICOL[(ic.length) % 4]; c.fillRect(12, 9, 10, 8);
+    drawPixelPingo(c, Math.round(g === 'catch' ? px : px), 74 + bob, { skin: 'skin-cyan', appearance: {}, wear: {} }, { f: g === 'timing' ? (st.dir || 1) : 1, moving: g === 'catch' ? st.mv !== 0 : st.pop > 0, phase: t * 12, mood: 'joy', t, seed: 3 });
+    c.fillStyle = 'rgba(255,255,255,.85)'; c.fillRect(W - 50, 4, 46, 6); c.fillStyle = '#3aa57a'; c.fillRect(W - 49, 5, Math.round(44 * prog), 4);
+  }
   function paintMg() {
-    const j = mg.j, g = j.game, body = g === 'taps' ? '<button class="btn primary w-mgbig" data-mg="tap">Aperte!</button>' : g === 'timing' ? '<button class="btn primary w-mgbig" data-mg="hit">Agora!</button>' : g === 'hold' ? '<button class="btn primary w-mgbig" data-mg="hold">Segure e solte na faixa verde</button>' : `<div class="w-mgseq">${SEQC.map(([c, k], i) => `<button class="w-mgc" style="--c:${c}" data-mg="s${i}">${k}</button>`).join('')}</div>`;
-    const how = { taps: 'Aperte o botão (ou a barra de espaço) o máximo que conseguir antes de o tempo acabar.', timing: 'Aperte quando a marca estiver dentro da faixa verde (barra de espaço).', hold: 'Segure o botão (ou a barra de espaço) e solte quando o medidor estiver na faixa verde.', seq: 'Memorize a ordem das cores e repita (clique ou use Q W A S).' }[g];
-    modalOpen(`<h3>${esc(j.name)}</h3><p class="muted">${esc(j.verb)}. ${how}</p><div class="w-mgbar"><i data-mgt></i></div><div class="w-mgarea" data-mgarea><div class="w-mgzone" data-mgz hidden></div><div class="w-mgmark" data-mgm hidden></div><p class="w-mgmsg" data-mgmsg>Prepare-se…</p></div>${body}<div class="w-row"><button class="btn" data-city="wcancel">Desistir</button></div>`, 'mg');
+    const j = mg.j, g = j.game, body = g === 'catch' ? '<div class="w-row"><button class="btn primary w-mgbig" data-mg="left">◀</button><button class="btn primary w-mgbig" data-mg="right">▶</button></div>' : g === 'taps' ? '<button class="btn primary w-mgbig" data-mg="tap">Aperte!</button>' : g === 'timing' ? '<button class="btn primary w-mgbig" data-mg="hit">Agora!</button>' : g === 'hold' ? '<button class="btn primary w-mgbig" data-mg="hold">Segure e solte na faixa verde</button>' : `<div class="w-mgseq">${SEQC.map(([c, k], i) => `<button class="w-mgc" style="--c:${c}" data-mg="s${i}">${k}</button>`).join('')}</div>`;
+    const how = { catch: 'Mova a cesta com ← → (ou A e D) e pegue tudo o que cair. Cada coisa que cai no chão conta contra.', taps: 'Aperte o botão (ou a barra de espaço) o máximo que conseguir antes de o tempo acabar.', timing: 'Aperte quando a marca estiver dentro da faixa verde (barra de espaço).', hold: 'Segure o botão (ou a barra de espaço) e solte quando o medidor estiver na faixa verde.', seq: 'Memorize a ordem das cores e repita (clique ou use Q W A S).' }[g];
+    modalOpen(`<h3>${esc(j.name)}</h3><p class="muted">${esc(j.verb)}. ${how}</p><canvas class="w-mgscene" data-mgscene width="192" height="84" aria-hidden="true"></canvas><div class="w-mgbar"><i data-mgt></i></div><div class="w-mgarea" data-mgarea><div class="w-mgzone" data-mgz hidden></div><div class="w-mgmark" data-mgm hidden></div><p class="w-mgmsg" data-mgmsg>Prepare-se…</p></div>${body}<div class="w-row"><button class="btn" data-city="wcancel">Desistir</button></div>`, 'mg');
     mgInit();
   }
   function mgInit() {
     const j = mg.j, R = rng(mg.seed), area = document.querySelector('[data-mgarea]'), msg = area.querySelector('[data-mgmsg]'), zone = area.querySelector('[data-mgz]'), mark = area.querySelector('[data-mgm]'), tbar = document.querySelector('[data-mgt]');
-    const rank = rankOf(j.id).lv, dur = j.secs * 1000, st = { taps: 0, need: 26 + j.base / 4 | 0, hits: 0, rounds: 4, round: 0, pos: 0, dir: 1, zoneC: .5, zoneW: .22 - rank * .015, holding: false, hv: 0, seq: [], shown: 0, inp: 0, ok: 0, phase: 'show', t0: performance.now() };
+    const rank = rankOf(j.id).lv, dur = j.secs * 1000, st = { taps: 0, need: 26 + j.base / 4 | 0, hits: 0, rounds: 4, round: 0, pos: 0, dir: 1, zoneC: .5, zoneW: .22 - rank * .015, holding: false, hv: 0, seq: [], shown: 0, inp: 0, ok: 0, phase: 'show', t0: performance.now(), cx: .5, mv: 0, items: [], caught: 0, missed: 0, drop: 0, pop: 0 };
     mg.st = st; mg.R = R; if (j.game === 'timing' || j.game === 'hold') { zone.hidden = false; mark.hidden = false; }
     const newZone = () => { st.zoneC = .2 + R() * .6; zone.style.left = (st.zoneC - st.zoneW / 2) * 100 + '%'; zone.style.width = st.zoneW * 100 + '%'; };
     if (j.game === 'timing' || j.game === 'hold') newZone();
@@ -156,19 +179,26 @@ export function createCity(H) {
     mg.finish = finish;
     mg.act = what => {
       if (mg.done) return; const el = performance.now() - st.t0;
-      if (j.game === 'taps' && what === 'tap' && el < dur) { st.taps++; sfx.tap?.(); }
+      if (j.game === 'catch' && (what === 'left' || what === 'right')) { st.cx = Math.max(.06, Math.min(.94, st.cx + (what === 'left' ? -.14 : .14))); return; }
+      if (j.game === 'taps' && what === 'tap' && el < dur) { st.taps++; st.pop = 1; sfx.tap?.(); }
       else if (j.game === 'timing' && what === 'hit' && el > 400) { const d = Math.abs(st.pos - st.zoneC); if (d <= st.zoneW / 2) { st.hits++; sfx.coin?.(); msg.textContent = 'Boa!'; } else { sfx.tap?.(); msg.textContent = 'Errou!'; } st.round++; if (st.round >= st.rounds) return finish(st.hits / st.rounds); newZone(); }
       else if (j.game === 'hold') { if (what === 'down') { st.holding = true; st.hv = 0; } else if (what === 'up' && st.holding) { st.holding = false; const d = Math.abs(st.hv - st.zoneC); const sc = d <= st.zoneW / 2 ? 1 : Math.max(0, 1 - (d - st.zoneW / 2) * 3); st.hits += sc; msg.textContent = sc >= 1 ? 'Perfeito!' : sc > .5 ? 'Quase!' : 'Longe…'; sfx[sc >= 1 ? 'coin' : 'tap']?.(); st.round++; if (st.round >= 3) return finish(st.hits / 3); newZone(); } }
       else if (j.game === 'seq' && st.phase === 'input' && /^s\d$/.test(what)) { const i = +what[1]; if (i === st.seq[st.inp]) { st.ok++; st.inp++; sfx.pop?.(); flash(i); if (st.inp >= st.len) return finish(1); } else { msg.textContent = 'Errou a ordem!'; return finish(st.ok / st.len); } }
     };
     const flash = i => { const b = document.querySelector(`[data-mg="s${i}"]`); if (!b) return; b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 260); };
-    const keyMap = { Space: 'main', KeyQ: 's0', KeyW: 's1', KeyA: 's2', KeyS: 's3' };
-    mg.kd = e => { if (!mg || mg.done) return; const k = keyMap[e.code]; if (!k) return; e.preventDefault(); if (e.repeat) return; if (k === 'main') mg.act(j.game === 'taps' ? 'tap' : j.game === 'timing' ? 'hit' : 'down'); else mg.act(k); };
-    mg.ku = e => { if (mg && !mg.done && e.code === 'Space' && j.game === 'hold') mg.act('up'); };
+    const keyMap = j.game === 'catch' ? { ArrowLeft: 'L', KeyA: 'L', ArrowRight: 'R', KeyD: 'R' } : { Space: 'main', KeyQ: 's0', KeyW: 's1', KeyA: 's2', KeyS: 's3' };
+    mg.kd = e => { if (!mg || mg.done) return; const k = keyMap[e.code]; if (!k) return; e.preventDefault(); if (k === 'L' || k === 'R') { st.mv = k === 'L' ? -1 : 1; return; } if (e.repeat) return; if (k === 'main') mg.act(j.game === 'taps' ? 'tap' : j.game === 'timing' ? 'hit' : 'down'); else mg.act(k); };
+    mg.ku = e => { if (mg && !mg.done && e.code === 'Space' && j.game === 'hold') mg.act('up'); if (mg && j.game === 'catch' && keyMap[e.code]) st.mv = 0; };
     document.addEventListener('keydown', mg.kd); document.addEventListener('keyup', mg.ku);
     const loop = () => {
       if (!mg || mg.done) return; if (document.querySelector('[data-mgarea]') !== area) { document.removeEventListener('keydown', mg.kd); document.removeEventListener('keyup', mg.ku); mg = null; return; }
       const t = performance.now(), el = t - st.t0; tbar.style.width = Math.min(100, el / dur * 100) + '%';
+      st.pop = Math.max(0, st.pop - .08); drawScene(document.querySelector('[data-mgscene]'), j, st, el, dur, t / 1000);
+      if (j.game === 'catch') {
+        st.cx = Math.max(.06, Math.min(.94, st.cx + st.mv * .022)); if (el < dur && t > st.drop) { st.drop = t + 520 - rank * 25 - Math.min(200, el / dur * 260); st.items.push({ x: .08 + R() * .84, y: 0, v: .006 + R() * .004 + el / dur * .006, k: Math.floor(R() * 4) }); }
+        for (let i = st.items.length - 1; i >= 0; i--) { const it = st.items[i]; it.y += it.v; if (it.y >= .86 && Math.abs(it.x - st.cx) < .1) { st.caught++; st.pop = 1; sfx.pop?.(); st.items.splice(i, 1); } else if (it.y > 1) { st.missed++; st.items.splice(i, 1); } }
+        msg.textContent = `Pegou ${st.caught} · caiu ${st.missed}`; if (el >= dur && !st.items.length) return finish(st.caught / Math.max(1, st.caught + st.missed));
+      }
       if (j.game === 'taps') { msg.textContent = `${st.taps} / ${st.need}`; if (el >= dur) return finish(Math.min(1, st.taps / st.need)); }
       else if (j.game === 'timing') { st.pos += st.dir * (.5 + rank * .06 + st.round * .08) * .016; if (st.pos > 1) { st.pos = 1; st.dir = -1; } if (st.pos < 0) { st.pos = 0; st.dir = 1; } mark.style.left = st.pos * 100 + '%'; if (!msg.textContent || msg.textContent === 'Prepare-se…') msg.textContent = `Rodada ${st.round + 1} de ${st.rounds}`; if (el > dur * 1.6) return finish(st.hits / st.rounds); }
       else if (j.game === 'hold') { if (st.holding) st.hv = Math.min(1, st.hv + .0085 + rank * .0006); mark.style.left = st.hv * 100 + '%'; if (st.hv >= 1 && st.holding) mg.act('up'); if (!st.round && msg.textContent === 'Prepare-se…') msg.textContent = 'Segure…'; if (el > dur * 2) return finish(st.hits / 3); }

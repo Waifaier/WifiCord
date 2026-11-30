@@ -114,6 +114,16 @@ export const JOBS = [
   { id: 'caixa', name: 'Operador de caixa', at: 'aurora1', game: 'seq', verb: 'Registre as compras', base: 33, secs: 9, req: 1 },
 ];
 export const jobOf = id => JOBS.find(j => j.id === id) || null;
+// requisitos de cada emprego (lote 7): skill = [habilidade, nível], tool = [ferramenta, grau], item = materiais gastos no turno (pagam +35%)
+export const JOB_NEED = {
+  padeiro: { item: { trigo: 2 } }, cozinheiro: { skill: ['culinaria', 2], item: { cogumelo: 2 } }, bancario: { skill: ['artesanato', 2] }, medico: { skill: ['culinaria', 4], item: { pocao: 1 } },
+  enfermeiro: { item: { pocao: 1 } }, bombeiro: { tool: ['regador', 2] }, policial: { skill: ['combate', 2] }, mecanico: { tool: ['picareta', 2], item: { barraferro: 1 } }, pedreiro: { item: { tijolo: 3 } },
+  carpinteiro: { tool: ['machado', 2], item: { tabua: 2 } }, cientista: { skill: ['artesanato', 4], item: { cristal: 1 } }, florista: { item: { flor: 3 } }, jardineiro: { tool: ['foice', 1] },
+  peixeiro: { item: { '@peixe': 2 } }, joalheiro: { tool: ['picareta', 3], item: { cristal: 1 } }, cozinheiro2: {},
+};
+export const JOB_ITEM_BONUS = .35;
+// minijogo novo: catch (pegar no ar com ← →) em alguns empregos
+for (const id of ['carteiro', 'feirante', 'peixeiro']) { const j = JOBS.find(x => x.id === id); if (j) j.game = 'catch'; }
 export const WORK = { hourCap: 14, overMul: .4, cd: 12, maxSecs: 90 };
 // pagamento de um turno: base × desempenho (0..1) × cargo × bônus
 export const payOf = (job, score, mul = 1, bonus = 0) => Math.max(1, Math.round(job.base * (.55 + .75 * Math.max(0, Math.min(1, score))) * mul * (1 + bonus)));

@@ -269,3 +269,43 @@
 .w-vehbtn { position: absolute; left: 10px; bottom: 126px; z-index: 4; padding: 8px 12px; font-size: 13px; } .w-vehbtn.on { background: #2f7a3a; border-color: #6ff0b8; } .w-vehbtn[hidden] { display: none; } .w-rec.on { border-color: #ffe36e; }
 
 .w-vpicks { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; } .w-vpick { position: relative; display: grid; justify-items: center; gap: 3px; padding: 10px 6px; background: #20245a; border: 2px solid #3a4190; border-radius: 10px; color: #fff; font-size: 12px; cursor: pointer; } .w-vpick .ico { width: 56px; height: 42px; image-rendering: pixelated; } .w-vpick.on { border-color: #ffe36e; background: #2d3170; } .w-vpick i { font-style: normal; color: #ffe36e; font-weight: 700; } .w-vpick:hover { background: #2a2f75; }
+
+/* ═════════ lote 7: HUD e interface em pixel art ═════════
+   Fonte de pixel (Pixelify Sans, licença OFL) nos textos do HUD, bordas "em degrau" (sem arredondado), painéis com
+   textura de pontilhado, barras com brilho e sombra de pixel, e o minijogo dos empregos com cena animada. */
+@font-face { font-family: 'PixelPingo'; src: url('assets/fonts/PixelifySans-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'PixelPingo'; src: url('assets/fonts/PixelifySans-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+.world { --px-ink: #171433; --px-panel: #262a63; --px-panel2: #1d2150; --px-hi: #4a52b8; --px-gold: #ffd34d; }
+.world .w-btn, .world .w-prompt, .world .w-toast, .world .w-banner, .world .w-modal h3, .world .w-modal .btn, .world .w-stats, .world .w-hot, .world .w-chip, .world .w-mcell span { font-family: 'PixelPingo', 'Lilita One', system-ui, sans-serif; letter-spacing: .02em; }
+/* moldura de pixel: contorno escuro em degrau + luz em cima e sombra embaixo */
+.world .w-btn, .world .w-stats > *, .world .w-hot, .world .w-toast, .world .w-banner, .world .w-modal > *:first-child {
+  border-radius: 0 !important;
+  box-shadow: 0 -3px 0 0 var(--px-ink), 0 3px 0 0 var(--px-ink), -3px 0 0 0 var(--px-ink), 3px 0 0 0 var(--px-ink), inset 0 3px 0 0 rgba(255,255,255,.16), inset 0 -3px 0 0 rgba(0,0,0,.28) !important;
+}
+.world .w-btn { background: linear-gradient(var(--px-hi), var(--px-hi)) top / 100% 3px no-repeat, repeating-linear-gradient(45deg, rgba(255,255,255,.035) 0 2px, transparent 2px 4px), var(--px-panel) !important; image-rendering: pixelated; }
+.world .w-btn:hover { filter: brightness(1.15); } .world .w-btn:active { transform: translateY(3px); box-shadow: 0 -3px 0 0 var(--px-ink), 0 0 0 0 var(--px-ink), -3px 0 0 0 var(--px-ink), 3px 0 0 0 var(--px-ink), inset 0 3px 0 rgba(0,0,0,.25) !important; }
+.world .w-hot { background: repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 2px, transparent 2px 4px), var(--px-panel2) !important; padding: 6px !important; gap: 4px !important; }
+.world .w-hot > * { border-radius: 0 !important; box-shadow: inset 0 0 0 2px var(--px-ink), inset 3px 3px 0 0 rgba(0,0,0,.3), inset -2px -2px 0 0 rgba(255,255,255,.08) !important; }
+.world .w-hot > [aria-pressed="true"], .world .w-hot > .on, .world .w-hot > .sel { box-shadow: inset 0 0 0 2px var(--px-gold), inset 0 0 0 4px var(--px-ink), 0 0 0 2px var(--px-gold) !important; }
+.world .w-prompt { border-radius: 0 !important; border: 0 !important; background: #12d6e6 !important; color: #06202a !important; font-weight: 700; padding: 9px 18px !important; box-shadow: 0 -3px 0 0 var(--px-ink), 0 3px 0 0 var(--px-ink), -3px 0 0 0 var(--px-ink), 3px 0 0 0 var(--px-ink), inset 0 3px 0 #8ff8ff, inset 0 -4px 0 #0896a3 !important; animation: w-px-bob 1.2s steps(2) infinite; }
+@keyframes w-px-bob { 50% { transform: translate(-50%, -2px); } }
+.world .w-toast { background: #0d1030 !important; border: 0 !important; padding: 8px 14px !important; }
+.world .w-banner { background: repeating-linear-gradient(0deg, rgba(255,255,255,.04) 0 2px, transparent 2px 4px), #141845 !important; border: 0 !important; }
+.world .w-banner b { font-family: 'PixelPingo', 'Lilita One', sans-serif; font-size: 24px; text-shadow: 2px 2px 0 #000; }
+.world .w-mini { border: 0 !important; box-shadow: 0 0 0 3px #c08a50, 0 0 0 6px var(--px-ink), 6px 6px 0 3px rgba(0,0,0,.35) !important; image-rendering: pixelated; }
+/* barras de vida/fome/sede: blocos de pixel */
+.world .w-stats { gap: 10px !important; }
+.world .w-stats [class*="bar"] i, .world .w-stats [class*="bar"] b, .world .w-stats meter { border-radius: 0 !important; }
+.world .w-stats [class*="bar"] { border-radius: 0 !important; background-image: repeating-linear-gradient(90deg, transparent 0 7px, rgba(0,0,0,.35) 7px 8px) !important; }
+/* janelas (modais) */
+.world .w-modal > *:first-child { border-radius: 0 !important; border: 0 !important; background: repeating-linear-gradient(45deg, rgba(255,255,255,.025) 0 2px, transparent 2px 4px), #222660 !important; }
+.world .w-modal h3 { font-size: 22px; text-shadow: 2px 2px 0 rgba(0,0,0,.45); }
+.world .w-modal .btn { border-radius: 0 !important; box-shadow: 0 -2px 0 0 var(--px-ink), 0 2px 0 0 var(--px-ink), -2px 0 0 0 var(--px-ink), 2px 0 0 0 var(--px-ink), inset 0 2px 0 rgba(255,255,255,.22), inset 0 -3px 0 rgba(0,0,0,.25) !important; }
+.world .w-chip { border-radius: 0 !important; }
+.world .w-rec { border-radius: 0 !important; }
+.world .w-in { border-radius: 0; border: 0; padding: 8px 10px; background: #0d1030; color: #fff; box-shadow: inset 0 0 0 2px var(--px-ink), inset 0 3px 0 rgba(0,0,0,.4); font: inherit; min-width: 0; flex: 1; }
+/* minijogo dos empregos: cena animada */
+.world .w-mgscene { display: block; width: 100%; max-width: 420px; aspect-ratio: 192 / 84; margin: 6px auto 8px; image-rendering: pixelated; box-shadow: 0 0 0 3px var(--px-ink), 0 0 0 5px #c08a50; background: #000; }
+/* mapa com mais regiões: a grade segue o tamanho que a camada tem */
+.world .w-mcell.fog { background: repeating-linear-gradient(45deg, rgba(10,12,40,.92) 0 3px, rgba(20,24,70,.92) 3px 6px) !important; }
+@media (prefers-reduced-motion: reduce) { .world .w-prompt { animation: none; } }

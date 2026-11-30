@@ -135,11 +135,11 @@ export function createX7(env) {
     modalOpen(`<h3>Museu das Profundezas</h3><p class="muted">Troféus dos 20 chefões do mundo. Você tem <b>${have}</b> de 20.</p><div class="w-bag">${BOSSES_X.map(b => `<div class="w-rec"><div><b>${(inv[b.trophy] || 0) > 0 ? esc(b.trophyName) : '???'}</b><span class="muted">${esc(b.name)} · ${esc(WM.REGIONS[b.reg].name)}</span></div>${(inv[b.trophy] || 0) > 0 ? itemImg(b.trophy) : '<span class="muted">não encontrado</span>'}</div>`).join('')}</div><div class="w-row"><button class="btn" data-close>Fechar</button></div>`, 'museum');
   }
 
-  /* ── teclas: C bancada portátil, P portais ── */
+  /* ── teclas: T bancada portátil (tabuleiro), O portais ── */
   function key(e) {
     if (e.repeat) return false;
-    if (e.code === 'KeyC') { if ((getInv().bancadap || 0) > 0) env.openBench(); else toast('Fabrique uma Bancada portátil na bancada (tábua, ferro e corda) para usar em qualquer lugar.'); return true; }
-    if (e.code === 'KeyP') { openPortals(null); return true; }
+    if (e.code === 'KeyT') { if ((getInv().bancadap || 0) > 0) env.openBench(); else toast('Fabrique uma Bancada portátil na bancada (tábua, ferro e corda) para usar em qualquer lugar.'); return true; }
+    if (e.code === 'KeyO') { openPortals(null); return true; }
     return false;
   }
 
@@ -169,6 +169,7 @@ export function createX7(env) {
     for (const [id, st] of env.aniNow) { const sp = WM.ANI_SPAWNS[id]?.sp, b = BOSS[sp]; if (!b || !vis(st.x * TS, st.y * TS)) continue; list.push({ y: (st.y + 1) * TS - 1, fn: c => { const x = st.x * TS + 8, y = st.y * TS + 14, k = (Math.sin(now * 4) + 1) / 2, R = 10 + b.sc * 6; c.globalAlpha = .25 + k * .2; c.fillStyle = b.acc; for (let a2 = 0; a2 < 24; a2++) { const an = a2 / 24 * Math.PI * 2 + now; c.fillRect(Math.round(x + Math.cos(an) * R), Math.round(y + Math.sin(an) * R * .45), 2, 2); } c.globalAlpha = 1; } }); }
   }
   function drawTele(c, q, a, now) {
+    if (!(a >= 0)) return; // golpe agendado para daqui a pouco (chuva de golpes): ainda não aparece
     const done = a >= 1; c.save(); c.globalAlpha = done ? Math.max(0, 1 - (a - 1) * 4) : .35 + .25 * Math.sin(now * 20);
     if (q.kind === 'ring') { const R = Math.min(1, a) * q.r; c.strokeStyle = '#ff4a5a'; c.lineWidth = 3; c.beginPath(); c.ellipse(q.x, q.y, R, R * .55, 0, 0, Math.PI * 2); c.stroke(); }
     else { c.fillStyle = done ? '#ffe36e' : '#ff3a4a'; c.beginPath(); c.ellipse(q.x, q.y, q.r * (done ? 1 : Math.min(1, a + .2)), q.r * .55 * (done ? 1 : Math.min(1, a + .2)), 0, 0, Math.PI * 2); c.fill(); c.globalAlpha *= .9; c.strokeStyle = '#fff'; c.lineWidth = 1; c.beginPath(); c.ellipse(q.x, q.y, q.r, q.r * .55, 0, 0, Math.PI * 2); c.stroke(); }
@@ -188,7 +189,7 @@ export function createX7(env) {
     }
     // quem está dentro na hora do golpe apanha (o servidor limita e calcula o dano)
     for (const q of tele) {
-      const a2 = (now - q.t0) / q.dur; if (q.done) continue;
+      const a2 = (now - q.t0) / q.dur; if (q.done || a2 < 0) continue;
       if (q.kind === 'ring') { const R = Math.min(1, a2) * q.r, d = Math.hypot((P.x - q.x), (P.y - q.y) / .55); if (a2 > .15 && Math.abs(d - R) < 9) { q.done = 1; env.touchFoe(q.a, q.st, q.def, 1); } if (a2 >= 1) q.done = 1; continue; }
       if (a2 >= 1) { q.done = 1; if (Math.hypot(P.x - q.x, (P.y - q.y) / .55) <= q.r) env.touchFoe(q.a, q.st, q.def, 1); for (let i = 0; i < 6; i++) parts.push({ x: q.x - env.camX(), y: q.y - env.camY(), vx: (Math.random() - .5) * 60, vy: -Math.random() * 50, life: .5, t: 0, col: '#ffe36e', s: 2, scr: 1 }); }
     }
@@ -224,7 +225,7 @@ export function createX7(env) {
     ambient(ctx, now, VW, VH, night);
     // barra de vida do chefão mais perto
     let best = null; for (const [id, st] of env.aniNow) { const b = BOSS[WM.ANI_SPAWNS[id]?.sp]; if (b && st.dp < 240 && (!best || st.dp < best.st.dp)) best = { id, st, b }; }
-    if (best) { const h = bossHp.get(best.id), f = h ? Math.max(0, h.hp / h.max) : 1, w = Math.min(220, VW - 40), x = (VW - w) >> 1, y = 6; ctx.fillStyle = '#171433'; ctx.fillRect(x - 2, y - 2, w + 4, 14); ctx.fillStyle = '#3a1a2a'; ctx.fillRect(x, y, w, 10); ctx.fillStyle = f > .5 ? '#ff4a5a' : f > .2 ? '#ff9a3d' : '#ffd34d'; ctx.fillRect(x, y, Math.round(w * f), 10); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(x, y, Math.round(w * f), 2); drawTextCentered(ctx, best.b.name.toUpperCase(), VW >> 1, y + 2, '#ffffff'); }
+    if (best) { const h = bossHp.get(best.id), f = h ? Math.max(0, h.hp / h.max) : 1, w = Math.min(200, VW - 120), x = (VW - w) >> 1, y = 22; ctx.fillStyle = '#171433'; ctx.fillRect(x - 2, y - 2, w + 4, 14); ctx.fillStyle = '#3a1a2a'; ctx.fillRect(x, y, w, 10); ctx.fillStyle = f > .5 ? '#ff4a5a' : f > .2 ? '#ff9a3d' : '#ffd34d'; ctx.fillRect(x, y, Math.round(w * f), 10); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(x, y, Math.round(w * f), 2); drawTextCentered(ctx, best.b.name.toUpperCase(), VW >> 1, y + 2, '#ffffff'); }
     if (fade > 0) { ctx.fillStyle = `rgba(10,8,24,${Math.min(1, fade)})`; ctx.fillRect(0, 0, VW, VH); fade = Math.max(0, fade - .045); }
   }
   function ambient(ctx, now, VW, VH, night) {

@@ -74,7 +74,8 @@ export const CROPS = {
 export const FARM = { wet: 360, dry: 1200, maxBeds: 6, canBase: 4 }; // a planta só cresce molhada; seca por 20 min murcha
 export const farmInfo = (r, nowMs) => { const c = CROPS[r.crop], prog = r.prog + Math.max(0, Math.min(nowMs, r.wet) - r.t) / 1000; return { prog, frac: Math.min(1, prog / c.grow), ripe: prog >= c.grow, wet: nowMs < r.wet, dead: nowMs - Math.max(r.wet, r.planted) > FARM.dry * 1000 }; };
 export const PLOTS = (() => { const a = []; for (let i = 0; i < 32; i++) { const r = 9 + (i >> 4), k = i & 15; a.push({ x: (r % 3) * RW0 + (k & 3) * 32, y: Math.floor(r / 3) * RH0 + (k >> 2) * 24 }); } return a; })();
-export const houseDims = level => { const L = Math.min(LV_MAX, Math.max(1, level | 0 || 1)); return L <= 5 ? { w: 4 + L, h: 5 } : { w: Math.min(18, 9 + Math.floor((L - 5) * .5)), h: 5 + Math.ceil((L - 5) / 4) }; };
+// a casa cresce de verdade a cada nível: mais larga e mais funda (a frente desce no terreno), até 18 × 13 no nível 24
+export const houseDims = level => { const L = Math.min(LV_MAX, Math.max(1, level | 0 || 1)); return L <= 5 ? { w: [0, 5, 6, 8, 9, 10][L], h: [0, 5, 5, 6, 6, 7][L] } : { w: Math.min(18, 10 + Math.floor((L - 5) * .6)), h: Math.min(13, 7 + Math.floor((L - 5) / 3)) }; };
 export const houseBody = (plot, level = 1) => { const p = PLOTS[plot], { w, h } = houseDims(level), bx = p.x + Math.floor((CELL.w - 2 - w) / 2), by = p.y + 6; return { x: bx, y: by, w, h, door: { x: bx + Math.floor(w / 2), y: by + h } }; };
 // ponto onde o Pingo fica diante da porta (em pixels)
 export const doorStand = (plot, level = 1) => { const b = houseBody(plot, level); return { x: (b.door.x + .5) * TS, y: (b.door.y + 1.6) * TS }; };

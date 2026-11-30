@@ -80,7 +80,7 @@ export const NEW_NODES = {
 export const NEW_HITS = { obsidiana: 9, rubi: 8, safira: 8, esmeraldag: 8, mitril: 10, cristalazul: 6, cacaueiro: 4, bananeira: 3 };
 export const NEW_HIT_TOOL = { obsidiana: 'picareta', rubi: 'picareta', safira: 'picareta', esmeraldag: 'picareta', mitril: 'picareta', cristalazul: 'picareta', cacaueiro: 'machado', bananeira: 'machado' };
 export const NEW_RECIPES = [
-  { id: 'bancadap', at: 'bancada', skill: 'artesanato', name: 'Bancada portátil', cost: { tabua: 10, barraferro: 2, corda: 3 }, give: { bancadap: 1 }, lvl: 1, note: 'abre a bancada em qualquer lugar (aperte C)' },
+  { id: 'bancadap', at: 'bancada', skill: 'artesanato', name: 'Bancada portátil', cost: { tabua: 10, barraferro: 2, corda: 3 }, give: { bancadap: 1 }, lvl: 1, note: 'abre a bancada em qualquer lugar (aperte T)' },
   { id: 'lanterna', at: 'bancada', skill: 'artesanato', name: 'Lanterna de caverna', cost: { barraferro: 1, tocha: 2, cristal: 1 }, give: { lanterna: 1 }, note: 'enxerga bem mais longe nas cavernas' },
   { id: 'vela', at: 'bancada', skill: 'artesanato', name: 'Velas', cost: { velacera: 2, corda: 1 }, give: { vela: 2 } },
   { id: 'barramitril', at: 'bancada', skill: 'artesanato', name: 'Barra de mitril', cost: { mitril: 3, carvao: 2 }, give: { barramitril: 1 }, lvl: 4 },
@@ -467,7 +467,7 @@ export function installExpansion(Wm, C) {
   Object.assign(FOE, NEW_FOE); for (const b of BOSSES_X) FOE_SPD[b.id] = 1.35;
   for (const b of BOSSES_X) {
     const base = ANI[b.base] || {}; ANI[b.id] = { ...base, id: b.id, name: b.name, kind: 'hos', boss: 1, sz: Math.min(4, (base.sz || 1) * b.sc * .8), drop: b.trophy, n: 1, x: { base: b.base, col: b.col, acc: b.acc, sc: b.sc, boss: 1 } }; delete ANI[b.id].night; delete ANI[b.id].day;
-    FOE[b.id] = { hp: b.hp, atk: b.atk, xp: Math.round(b.hp / 6), bol: Math.round(b.hp / 8), re: 1200, boss: 1, drops: [['ovo_lenda', .25, 1, 1], ['essencia', 1, 2, 5], ['estrela', .6, 1, 2], ['cristal', 1, 3, 6], ['barramitril', .35, 1, 2]] };
+    FOE[b.id] = { hp: b.hp, atk: Math.round(b.atk * .75), xp: Math.round(b.hp / 6), bol: Math.round(b.hp / 8), re: 1200, boss: 1, drops: [['ovo_lenda', .25, 1, 1], ['essencia', 1, 2, 5], ['estrela', .6, 1, 2], ['cristal', 1, 3, 6], ['barramitril', .35, 1, 2]] };
   }
   const base0 = ANI_SPAWNS.length, abs = (r, x, y) => { const o = Wm.regOrigin(r); return [o.x + x, o.y + y]; };
   if (!ANI_SPAWNS.some(a => a.x7)) {
@@ -482,6 +482,7 @@ export function installExpansion(Wm, C) {
   HOOKS.barrier = idx => (idx >= 25 && idx < 40 ? Wm.T.JW : idx >= 20 && idx <= 22 ? Wm.T.TR : idx === 23 ? Wm.T.TR : null);
   // depois do bioma: limpa o chão onde moram bichos e chefões e liga ao centro (nas regiões de terra e nas cavernas)
   HOOKS.afterRegion = (c, idx, out) => {
+    if (idx === 11) return paveCity(c, Wm);
     if (idx < 12 || idx === 40) return; const o = Wm.regOrigin(idx), sea = Wm.layerOf(idx) === 'sea';
     for (const a of ANI_SPAWNS) { if (!a.x7 || Wm.regionIdx(a.hx, a.hy) !== idx) continue; const x = a.hx - o.x, y = a.hy - o.y, r = Math.max(2, Math.ceil(Math.max(a.rx, a.ry)) + 2);
       if (sea) { const T = Wm.T; c.blob(x, y, r + 1, r, T.S, [T.O, T.W, T.CO], x + y, .2); c.blob(x, y, r, r - 1, out.land ?? T.G, [T.S, T.TR, T.R, T.G, T.Y, T.D, T.JG, T.AS, T.EN, T.M, T.CR], x + y + 1, .2); continue; }
@@ -492,6 +493,18 @@ export function installExpansion(Wm, C) {
   // portas dos prédios da Aurora
   const city0 = HOOKS.city;
   if (city0 && !city0.x7) { HOOKS.city = (c, TT) => { city0(c, TT); for (const b of B) warp(c, b.x + 2, b.y + b.h - 1, 'in-' + b.id, 'out-' + b.id, 'Entrar · ' + b.name, 'porta'); }; HOOKS.city.x7 = 1; }
+}
+// Cidade Aurora calçada: ruas viram asfalto com faixa, a grama perto das ruas vira calçada, faixas de pedestre nos cruzamentos
+// das avenidas principais e postes de luz em fila. Os terrenos de plantio e o miolo verde dos quarteirões continuam verdes.
+function paveCity(c, Wm) {
+  const { T } = Wm, A = new Uint8Array(128 * 96);
+  for (let y = 0; y < 96; y++) for (let x = 0; x < 128; x++) if (c.at(x, y) === T.P) { c.set(x, y, T.A); A[y * 128 + x] = 1; }
+  const nearA = (x, y, r) => { for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const X = x + i, Y = y + j; if (X >= 0 && Y >= 0 && X < 128 && Y < 96 && A[Y * 128 + X]) return true; } return false; };
+  for (let y = 0; y < 96; y++) for (let x = 0; x < 128; x++) if (c.at(x, y) === T.G && nearA(x, y, 2) && !(y >= 69 && y <= 88 && (x <= 59 || x >= 67))) c.set(x, y, T.K);
+  for (let x = 61; x <= 64; x++) for (const y of [42, 43, 48, 49]) if (A[y * 128 + x]) c.set(x, y, T.X);
+  for (let y = 44; y <= 47; y++) for (const x of [58, 59, 66, 67]) if (A[y * 128 + x]) c.set(x, y, T.X);
+  for (let k = 4; k < 124; k += 10) for (const y of [42, 49]) if (c.at(k, y) === T.K) c.prop({ k: 'poste', x: k, y, w: 1, h: 1, solid: false });
+  for (let k = 6; k < 92; k += 10) for (const x of [59, 66]) if (c.at(x, k) === T.K && Math.abs(k - 45) > 4) c.prop({ k: 'poste', x, y: k, w: 1, h: 1, solid: false });
 }
 // para onde uma passagem leva: o ponto em frente à passagem-par (px). Devolve null se o par não existe.
 export function warpTarget(world, id) {
