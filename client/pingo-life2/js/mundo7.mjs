@@ -1,10 +1,10 @@
 // Mundo do Pingo · lote 7 no navegador: passagens (cavernas e interiores), portais, bancada portátil,
 // mapa das camadas, luz das cavernas (shader WebGL com plano B em 2D), partículas e sons de cada bioma
 // e os ataques especiais dos chefões. O servidor confere tudo; aqui só se desenha e se pede.
-import { BOSSES_X, PORTAL, NEW_ANI, ROOM, roomOrigin } from '../shared/world-x.mjs?v=20261201-mares7b';
-import { drawPortal, glowsOf } from './world-art-x.mjs?v=20261201-mares7b';
-import { buildTall } from './world-art.mjs?v=20261201-mares7b';
-import { aliasArt } from './animal-art.mjs?v=20261201-mares7b';
+import { BOSSES_X, PORTAL, NEW_ANI, ROOM, roomOrigin } from '../shared/world-x.mjs?v=20261201-mares7c';
+import { drawPortal, glowsOf } from './world-art-x.mjs?v=20261201-mares7c';
+import { buildTall } from './world-art.mjs?v=20261201-mares7c';
+import { aliasArt } from './animal-art.mjs?v=20261201-mares7c';
 import { drawText, drawTextCentered, textWidth } from './pixel.mjs?v=20261118-pixel1';
 import { audio, isMuted } from './sfx.mjs?v=20261116-life2f';
 
@@ -73,7 +73,7 @@ export function createX7(env) {
   let warps = [], wpN = -1; const balcoes = () => world.props.filter(p => p.k === 'movel' && p.m === 'balcao');
   let balc = null; // lista de balcões (cresce quando a região dos interiores é montada)
   const bossHp = new Map(), bossAtk = new Map(), tele = []; // telegrafias: { x, y, r, t0, dur, kind, a, st, def, hit }
-  const parts = []; let light = null, light2d = null, lightFail = false;
+  const parts = []; let light = null, light2d = null, lightFail = false, litN = -1, litProps = [], fxQ = 1, lightImg = null, lightFrame = 0;
 
   /* ── socket ── */
   function bind(socket) {
@@ -223,18 +223,22 @@ export function createX7(env) {
     for (const p of portals.values()) push(p.x, p.y - 14, 60, .9, [.7, .45, 1]);
     const x0 = Math.floor(camX / TS) - 4, y0 = Math.floor(camY / TS) - 4, x1 = Math.ceil((camX + VW) / TS) + 4, y1 = Math.ceil((camY + VH) / TS) + 4;
     for (const n of world.nodesIn(x0, y0, x1, y1)) { const g = glowsOf(n.type); if (g) push((n.x + .5) * TS, (n.y + .3) * TS, 46, .55, hex3(g)); }
-    for (const p of world.props) if ((p.k === 'cristalluz' || p.k === 'warp' || p.k === 'altar') && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) push((p.x + p.w / 2) * TS, p.y * TS, p.k === 'cristalluz' ? 84 : 52, .8, p.k === 'cristalluz' ? [.55, .9, 1] : [.6, .9, 1]);
+    if (litN !== world.props.length) { litN = world.props.length; litProps = world.props.filter(p => p.k === 'cristalluz' || p.k === 'warp' || p.k === 'altar'); }
+    for (const p of litProps) if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) push((p.x + p.w / 2) * TS, p.y * TS, p.k === 'cristalluz' ? 84 : 52, .8, p.k === 'cristalluz' ? [.55, .9, 1] : [.6, .9, 1]);
     // lava e musgo brilham (amostra esparsa para não pesar)
     for (let y = y0; y <= y1; y += 2) for (let x = x0 + (y & 2 ? 1 : 0); x <= x1; x += 2) { if (x < 0 || y < 0 || x >= WM.MW || y >= WM.MH) continue; const t = world.g[y * WM.MW + x]; if (t === WM.T.V) push((x + .5) * TS, (y + .5) * TS, 44, .7, [1, .45, .15]); else if (t === WM.T.MS && ((x * 7 + y * 3) % 5 === 0)) push((x + .5) * TS, (y + .5) * TS, 26, .35, [.4, 1, .8]); else if (t === WM.T.CR && ((x * 5 + y) % 7 === 0)) push((x + .5) * TS, (y + .5) * TS, 26, .35, [.6, .8, 1]); if (L.length >= MAXL) return L; }
     return L;
   }
-  function over(ctx, now, night, camX, camY, VW, VH) {
-    env.camX = () => camX; env.camY = () => camY; bossTick(now);
+  function over(ctx, now, night, camX, camY, VW, VH, fx = 1) {
+    env.camX = () => camX; env.camY = () => camY; fxQ = fx; bossTick(now);
     if (layer === 'cave') {
       const [ac, fogK] = CAVE_AMB[theme] || CAVE_AMB.stone, amb = hex3(ac), Ls = lightsNow(camX, camY, VW, VH, now);
-      let img = null; if (!lightFail) { if (!light) { light = makeGL(VW, VH); if (!light) lightFail = true; } if (light) { light.resize(VW, VH); img = light.render(Ls, amb, fogK, camX, camY, now); } }
-      if (!img) { light2d ||= make2D(); img = light2d.render(Ls, amb, fogK, camX, camY, now, VW, VH); }
-      ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(img, 0, 0, VW, VH); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .12; ctx.drawImage(img, 0, 0, VW, VH); ctx.restore();
+      // aparelho fraco: luz em meia resolução, recalculada um quadro sim, um não, e sem o brilho extra
+      const weak = fx < .7, again = !weak || !lightImg || (++lightFrame & 1) === 0;
+      if (again) { lightImg = null; const lw = weak ? VW >> 1 : VW, lh = weak ? VH >> 1 : VH, Lq = weak ? Ls.map(l => ({ ...l, x: l.x / 2, y: l.y / 2, r: l.r / 2 })) : Ls;
+        if (!lightFail) { if (!light) { light = makeGL(lw, lh); if (!light) lightFail = true; } if (light) { light.resize(lw, lh); lightImg = light.render(Lq, amb, fogK, camX, camY, now); } }
+        if (!lightImg) { light2d ||= make2D(); lightImg = light2d.render(Ls, amb, fogK, camX, camY, now, VW, VH); } }
+      ctx.save(); ctx.imageSmoothingEnabled = false; ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(lightImg, 0, 0, VW, VH); if (!weak) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .12; ctx.drawImage(lightImg, 0, 0, VW, VH); } ctx.restore();
     }
     if (layer === 'room') { // só a sala em que você está aparece; o resto (outras salas) fica no escuro
       const tx = Math.floor(P.x / TS), ty = Math.floor(P.y / TS), i = Math.floor((tx - 1) / ROOM.w) + Math.floor((ty - 9 * 96 - 1) / ROOM.h) * 5, o = roomOrigin(Math.max(0, i));
@@ -248,9 +252,10 @@ export function createX7(env) {
     if (fade > 0) { ctx.fillStyle = `rgba(10,8,24,${Math.min(1, fade)})`; ctx.fillRect(0, 0, VW, VH); fade = Math.max(0, fade - .045); }
   }
   function ambient(ctx, now, VW, VH, night) {
-    const kind = AMB[curReg] || ''; if (!kind || kind === 'room') { drawParts(ctx, now); return; }
-    const max = kind === 'cave' ? 26 : kind === 'gulls' ? 4 : 34;
-    while (parts.filter(p => !p.scr).length < max) {
+    const kind = AMB[curReg] || ''; if (!kind || kind === 'room' || fxQ <= 0) { drawParts(ctx, now); return; }
+    const max = Math.round((kind === 'cave' ? 26 : kind === 'gulls' ? 4 : 34) * (fxQ >= .9 ? 1 : fxQ >= .6 ? .6 : .3));
+    let live = 0; for (const p of parts) if (!p.scr) live++;
+    for (; live < max; live++) {
       const p = { x: Math.random() * VW, y: Math.random() * VH, t: 0, life: 4 + Math.random() * 5, s: 1, ph: Math.random() * 6 };
       if (kind === 'spores') Object.assign(p, { vx: (Math.random() - .5) * 6, vy: -4 - Math.random() * 6, col: Math.random() < .5 ? '#7affd8' : '#c8a8ff', glow: 1 });
       else if (kind === 'embers') Object.assign(p, { vx: (Math.random() - .5) * 10, vy: -14 - Math.random() * 18, col: Math.random() < .6 ? '#ff7a2a' : '#ffe36e', glow: 1, y: VH * (.5 + Math.random() * .5) });

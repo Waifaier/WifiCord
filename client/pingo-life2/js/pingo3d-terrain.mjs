@@ -10,7 +10,7 @@ const BASE = ['#62b24d', '#dcc088', '#2f7ec2', '#f0dca0', '#62b24d', '#62b24d', 
 const GRASS = ['#62b24d', '#8fbf5a', '#62b24d', '#44904a', '#c9a86a', '#a9cfb0', '#6f7f45', '#7f8f6a', '#a9b83f', '#6cbf50', '#78c256', '#7bc45a'];   // grama de cada região
 const DARK = ['#3d8a45', '#4a9a4a', '#3d8a45', '#2f7a3f', '#9c8a4a', '#8fb8a0', '#55663a', '#6a7a5a', '#8f9d38', '#4c9a48', '#58a04e', '#5aa650'];
 const REG_BASE_TILE = [T.G, T.G, T.W, T.D, T.Q, T.N, T.Y, T.M, T.G, T.G, T.G, T.G];     // o chão "embaixo" de árvores e pedras em cada região
-import { MW, MH, regionIdx } from '../shared/world.mjs?v=20261201-mares7b'; // tamanho do mundo vem do world.mjs (o mundo cresceu no lote 7)
+import { MW, MH, regionIdx } from '../shared/world.mjs?v=20261201-mares7c'; // tamanho do mundo vem do world.mjs (o mundo cresceu no lote 7)
 const regIdx = (x, y) => regionIdx(x, y); // grade nova (lote 7): a conta antiga (×3) não vale mais
 const SOFT = new Set([T.G, T.D, T.Q, T.N, T.Y, T.L, T.TR, T.R, T.F]);
 const col = new THREE.Color();
