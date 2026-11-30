@@ -5,7 +5,7 @@ import { THREE, GB, hash } from './pingo3d-geo.mjs?v=20261127-casas';
 import { createTerrain, CH, WATER_Y } from './pingo3d-terrain.mjs?v=20261127-casas';
 import { createObjects, glowMat } from './pingo3d-objects.mjs?v=20261127-casas';
 import { createPingo } from './pingo3d-pingo.mjs?v=20261127-casas';
-import { ANI, ANI_SPAWNS, NPCS, NPC_LOOK, MW, MH, REGIONS, regionIdx, T, PLOTS } from '../shared/world.mjs?v=20261201-mares7';
+import { ANI, ANI_SPAWNS, NPCS, NPC_LOOK, MW, MH, REGIONS, regionIdx, T, PLOTS } from '../shared/world.mjs?v=20261201-mares7b';
 
 const C = h => new THREE.Color(h);
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (n, a, b) => Math.max(a, Math.min(b, n)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };

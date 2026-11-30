@@ -1,10 +1,10 @@
 // Mundo do Pingo · lote 7 no navegador: passagens (cavernas e interiores), portais, bancada portátil,
 // mapa das camadas, luz das cavernas (shader WebGL com plano B em 2D), partículas e sons de cada bioma
 // e os ataques especiais dos chefões. O servidor confere tudo; aqui só se desenha e se pede.
-import { BOSSES_X, PORTAL, NEW_ANI, ROOM, roomOrigin } from '../shared/world-x.mjs?v=20261201-mares7';
-import { drawPortal, glowsOf } from './world-art-x.mjs?v=20261201-mares7';
-import { buildTall } from './world-art.mjs?v=20261201-mares7';
-import { aliasArt } from './animal-art.mjs?v=20261201-mares7';
+import { BOSSES_X, PORTAL, NEW_ANI, ROOM, roomOrigin } from '../shared/world-x.mjs?v=20261201-mares7b';
+import { drawPortal, glowsOf } from './world-art-x.mjs?v=20261201-mares7b';
+import { buildTall } from './world-art.mjs?v=20261201-mares7b';
+import { aliasArt } from './animal-art.mjs?v=20261201-mares7b';
 import { drawText, drawTextCentered, textWidth } from './pixel.mjs?v=20261118-pixel1';
 import { audio, isMuted } from './sfx.mjs?v=20261116-life2f';
 
@@ -144,14 +144,33 @@ export function createX7(env) {
   }
 
   /* ── mapa: superfície (7×5) ou cavernas (5×3) ── */
-  function openMap(seen, cur, regMini) {
-    const cave = layer === 'cave', cols = cave ? 5 : 7, rows = cave ? 3 : 5, y0 = cave ? 6 : 0, RW = WM.RW, RH = WM.RH;
-    const cells = []; for (let ry = 0; ry < rows; ry++) for (let rx = 0; rx < cols; rx++) { const i = WM.regionIdx(rx * RW, (y0 + ry) * RH); if (i < 0) { cells.push('<div class="w-mcell fog"><span></span></div>'); continue; } const R = WM.REGIONS[i], s = seen.has(i); cells.push(`<div class="w-mcell${s ? '' : ' fog'}${i === cur ? ' cur' : ''}" style="--c:${R.col}"><span>${s ? esc(R.name) : '???'}</span></div>`); }
-    modalOpen(`<h3>${cave ? 'Mapa das cavernas' : 'Mapa do mundo'}</h3><p class="muted">${cave ? 'As cavernas são uma camada inteira embaixo do mundo. Saídas para a superfície ficam nos salões de entrada.' : 'O mundo agora vai até o Oceano Sem Fim. Mar escuro é fundo: só barco de alto-mar. As regiões que você não visitou ficam escondidas.'}</p><div class="w-wmap" style="--cols:${cols};--rows:${rows}"><canvas data-wmap width="${RW * cols}" height="${RH * rows}"></canvas><div class="w-mgrid" style="grid-template-columns:repeat(${cols},1fr);grid-template-rows:repeat(${rows},1fr)">${cells.join('')}</div></div><div class="w-row"><button class="btn" data-close>Fechar</button></div>`, 'map');
-    const cv = env.root.querySelector('[data-wmap]'), c = cv.getContext('2d'); c.imageSmoothingEnabled = false; c.fillStyle = '#10143a'; c.fillRect(0, 0, cv.width, cv.height);
-    for (let ry = 0; ry < rows; ry++) for (let rx = 0; rx < cols; rx++) { const i = WM.regionIdx(rx * RW, (y0 + ry) * RH), ox = rx * RW, oy = ry * RH; if (i < 0) continue; if (seen.has(i) && !world.gen[i]) { world.ensure(i); buildTall(world, i); } if (seen.has(i) && world.gen[i]) c.drawImage(regMini(i), ox, oy); else { c.fillStyle = '#1b2052'; c.fillRect(ox + 2, oy + 2, RW - 4, RH - 4); } }
-    c.fillStyle = '#ff2d6f'; const px = Math.floor(P.x / TS), py = Math.floor(P.y / TS) - y0 * RH; c.fillRect(px - 4, py - 4, 9, 9); c.strokeStyle = '#fff'; c.strokeRect(px - 4.5, py - 4.5, 10, 10);
-    c.fillStyle = '#c78bff'; for (const p of portalList()) { const qx = Math.floor(p.x / TS), qy = Math.floor(p.y / TS) - y0 * RH; if (qy >= 0 && qy < rows * RH) c.fillRect(qx - 2, qy - 2, 5, 5); }
+  function openMap(seen, cur, regMini, tab) {
+    const cave = tab ? tab === 'cave' : layer === 'cave', cols = cave ? 5 : 7, rows = cave ? 3 : 5, y0 = cave ? 6 : 0, RW = WM.RW, RH = WM.RH;
+    const nSeen = [...seen].filter(i => WM.REGIONS[i]?.layer !== 'room' && (WM.REGIONS[i]?.layer === 'cave') === cave).length, nAll = WM.REGIONS.filter((r, i) => r.layer !== 'room' && (r.layer === 'cave') === cave && WM.REGIONS.findIndex(q => q.name === r.name) === i).length;
+    modalOpen(`<div class="w-bigmap"><div class="w-maphead"><h3>${cave ? 'Cavernas' : 'Mapa do mundo'}</h3><div class="w-maptabs"><button class="btn ${cave ? '' : 'primary'}" data-maptab="surf">Superfície</button><button class="btn ${cave ? 'primary' : ''}" data-maptab="cave">Cavernas</button></div><span class="w-mapcount">${nSeen} de ${nAll} descobertas</span></div>
+      <div class="w-mapframe"><canvas data-wmap width="${RW * cols}" height="${RH * rows}"></canvas></div>
+      <div class="w-maplegend"><span><i style="background:#ff2d6f"></i>Você</span><span><i style="background:#ffe36e"></i>Sua casa</span><span><i style="background:#c78bff"></i>Portais</span><span><i style="background:#ffd34d;border-radius:50%"></i>Baús</span><span><i style="background:#ff4a5a"></i>Chefões</span>${cave ? '' : '<span><i style="background:#1f5fa8"></i>Mar fundo: barco de alto-mar</span>'}</div></div>`, 'map');
+    env.root.querySelectorAll('[data-maptab]').forEach(b => b.onclick = () => openMap(seen, cur, regMini, b.dataset.maptab));
+    const cv = env.root.querySelector('[data-wmap]'), c = cv.getContext('2d'); c.imageSmoothingEnabled = false; c.fillStyle = '#0b0e2e'; c.fillRect(0, 0, cv.width, cv.height);
+    const regs = [];
+    for (let ry = 0; ry < rows; ry++) for (let rx = 0; rx < cols; rx++) {
+      const i = WM.regionIdx(rx * RW, (y0 + ry) * RH), ox = rx * RW, oy = ry * RH; if (i < 0) continue;
+      if (seen.has(i) && !world.gen[i]) { world.ensure(i); buildTall(world, i); }
+      if (seen.has(i) && world.gen[i]) { c.drawImage(regMini(i), ox, oy); regs.push([i, ox, oy]); }
+      else { c.fillStyle = '#141846'; c.fillRect(ox, oy, RW, RH); c.fillStyle = '#1c2158'; for (let y = 0; y < RH; y += 4) for (let x = (y / 4) % 2 * 2; x < RW; x += 4) c.fillRect(ox + x, oy + y, 2, 2); c.font = 'bold 22px PixelPingo, monospace'; c.textAlign = 'center'; c.fillStyle = '#3a4190'; c.fillText('?', ox + RW / 2, oy + RH / 2 + 8); }
+      c.strokeStyle = 'rgba(10,12,40,.55)'; c.lineWidth = 1; c.strokeRect(ox + .5, oy + .5, RW - 1, RH - 1);
+    }
+    const dot = (tx, ty, col, r = 3, round = false) => { const x = tx, y = ty - y0 * RH; if (y < 0 || y >= rows * RH || x >= cols * RW) return; c.fillStyle = '#0b0e2e'; c.fillRect(x - r - 1, y - r - 1, r * 2 + 3, r * 2 + 3); c.fillStyle = col; if (round) { c.beginPath(); c.arc(x + .5, y + .5, r, 0, 7); c.fill(); } else c.fillRect(x - r, y - r, r * 2 + 1, r * 2 + 1); };
+    for (const ch of world.chests) { const i = WM.regionIdx(ch.x, ch.y); if (seen.has(i)) dot(ch.x, ch.y, '#ffd34d', 2, true); }
+    for (const b of BOSSES_X) { if (!seen.has(b.reg)) continue; const o = WM.regOrigin(b.reg); dot(o.x + b.x, o.y + b.y, '#ff4a5a', 3); }
+    for (const p of portalList()) dot(Math.floor(p.x / TS), Math.floor(p.y / TS), '#c78bff', 3);
+    const home = env.myHome?.(); if (home) dot(home.x, home.y, '#ffe36e', 4);
+    // nomes das regiões descobertas, com contorno escuro
+    c.textAlign = 'center'; c.font = 'bold 13px PixelPingo, monospace';
+    for (const [i, ox, oy] of regs) { const n = WM.REGIONS[i].name; if (regs.some(([k, x2, y2]) => k !== i && WM.REGIONS[k].name === n && (y2 < oy || (y2 === oy && x2 < ox)))) continue; const tx = ox + RW / 2, ty = oy + 16; c.lineWidth = 4; c.strokeStyle = '#0b0e2e'; c.strokeText(n, tx, ty); c.fillStyle = i === cur ? '#ffe36e' : '#ffffff'; c.fillText(n, tx, ty); }
+    // você
+    const px = Math.floor(P.x / TS), py = Math.floor(P.y / TS) - y0 * RH;
+    if (py >= 0 && py < rows * RH) { c.fillStyle = '#0b0e2e'; c.fillRect(px - 6, py - 6, 13, 13); c.fillStyle = '#ffffff'; c.fillRect(px - 5, py - 5, 11, 11); c.fillStyle = '#ff2d6f'; c.fillRect(px - 3, py - 3, 7, 7); }
   }
 
   /* ── região atual ── */

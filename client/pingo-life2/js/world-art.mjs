@@ -2,12 +2,12 @@
 // que se encaixam (grama, caminho, areia, água, floresta), árvores e pedras com luz e sombra de pixel, casas
 // de cinco jeitos diferentes e a fonte de texto também é de pixel. O chão vira imagens grandes guardadas em
 // cache; coisas altas (árvores, postes, casas) entram na fila de desenho junto com os Pingos.
-import { TS, MW, MH, RW, RH, NREG, T, NODE, hash, PAL, houseBody, CELL, PLOTS, DECOS, REGIONS, regionIdx, NPC_LOOK } from '../shared/world.mjs?v=20261201-mares7';
+import { TS, MW, MH, RW, RH, NREG, T, NODE, hash, PAL, houseBody, CELL, PLOTS, DECOS, REGIONS, regionIdx, NPC_LOOK } from '../shared/world.mjs?v=20261201-mares7b';
 import { Layer, M, ramp, mix, lighten, darken, drawText, drawTextCentered, textWidth } from './pixel.mjs?v=20261118-pixel1';
 import { drawPixelPingo } from './pingo-pixel.mjs?v=20261118-pixel1';
-import { hasDecoArt, drawDecoNew, drawHousePath, drawPorch, drawStringLights } from './city-art.mjs?v=20261201-mares7';
-import { X_CLS, BASE_X, tileX, treeX, drawPropX, drawNodeX, buildingX } from './world-art-x.mjs?v=20261201-mares7';
-import { regOrigin } from '../shared/world.mjs?v=20261201-mares7';
+import { hasDecoArt, drawDecoNew, drawHousePath, drawPorch, drawStringLights } from './city-art.mjs?v=20261201-mares7b';
+import { X_CLS, BASE_X, tileX, treeX, drawPropX, drawNodeX, buildingX } from './world-art-x.mjs?v=20261201-mares7b';
+import { regOrigin } from '../shared/world.mjs?v=20261201-mares7b';
 
 const r = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x | 0, y | 0, w | 0, h | 0); };
 const C = {
