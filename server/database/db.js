@@ -253,17 +253,43 @@ CREATE TABLE IF NOT EXISTS announcements (
 for (const [table, column, definition] of [
   ['users','banner_url','TEXT'], ['users','bio','TEXT'], ['users','custom_status_text','TEXT'],
   ['users','custom_status_emoji','TEXT'], ['users','points','INTEGER NOT NULL DEFAULT 0'],
-  ['users','wfna','INTEGER NOT NULL DEFAULT 0'], ['users','role',"TEXT NOT NULL DEFAULT 'user'"],
+  ['users','wfna','INTEGER NOT NULL DEFAULT 0'], ['users','avatar_gif_url','TEXT'], ['users','role',"TEXT NOT NULL DEFAULT 'user'"],
   ['users','decoration','TEXT'], ['users','frame','TEXT'], ['users','settings_json','TEXT'],
   ['users','admin_note','TEXT'], ['users','super_emoji_uses','INTEGER NOT NULL DEFAULT 0'], ['users','banned_until','INTEGER'], ['users','chat_muted_until','INTEGER'],
   ['users','voice_muted_until','INTEGER'], ['users','punished_until','INTEGER'], ['users','punishment_reason','TEXT'],
   ['users','rainbow_until','INTEGER'], ['servers','icon_url','TEXT'], ['servers','banner_url','TEXT'], ['servers','background_url','TEXT'],
   ['channels','channel_type',"TEXT NOT NULL DEFAULT 'text'"], ['channels','is_private','INTEGER NOT NULL DEFAULT 0'], ['channels','permission_overwrites_json',"TEXT NOT NULL DEFAULT '{}'"], ['channels','topic',"TEXT NOT NULL DEFAULT ''"], ['channels','slowmode_seconds','INTEGER NOT NULL DEFAULT 0'],
-  ['messages','edited_at','TEXT'], ['messages','pinned_at','TEXT'], ['messages','pinned_by','INTEGER']
+  // Categoria do canal (texto livre, ex.: "TEXTO", "VOZ") — só agrupa
+  // visualmente na barra lateral (separador estilo Discord, ver
+  // renderChannels() em client/js/app.js). "" = sem categoria.
+  ['channels','category',"TEXT NOT NULL DEFAULT ''"],
+  ['messages','edited_at','TEXT'], ['messages','pinned_at','TEXT'], ['messages','pinned_by','INTEGER'],
+  // Resposta a outra mensagem (canal ou DM). Sem chave estrangeira de propósito:
+  // se a original for apagada, a resposta continua e mostra "mensagem apagada".
+  ['messages','reply_to_id','INTEGER'],
+  // Conta do bot Pingo: um único usuário reservado (is_bot=1) que pode ser
+  // "adicionado" a servidores (vira membro normal) e manda mensagem como
+  // qualquer outro usuário. Ver server/services/pingoBot.js.
+  ['users','is_bot','INTEGER NOT NULL DEFAULT 0'],
+  // Login com Google/Facebook (server/routes/oauth.js). google_id/
+  // facebook_id guardam o "sub"/"id" que o provedor manda — nunca o token
+  // de acesso. auth_provider é só informativo ('local'|'google'|'facebook'
+  // — uma conta pode acumular mais de um login vinculado ao mesmo email,
+  // então essa coluna reflete como a conta foi CRIADA, não todos os jeitos
+  // que ela pode entrar).
+  ['users','google_id','TEXT'],
+  ['users','facebook_id','TEXT'],
+  ['users','auth_provider',"TEXT NOT NULL DEFAULT 'local'"]
 ]) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
   if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
 }
+
+// Índices únicos pros IDs de OAuth — SQLite trata NULL como "diferente de
+// qualquer outro NULL" em índice único, então contas locais (sem login
+// social) convivem numa coluna só sem conflito nenhum.
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id)');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_facebook_id ON users(facebook_id)');
 
 // Adicionar colunas de soft delete se não existirem
 const userCols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
@@ -278,17 +304,29 @@ if (!userCols.includes('is_deleted')) {
 // o helper .transaction(). O projeto usa transações explícitas para manter
 // pontos/inventário consistentes.
 if (typeof db.transaction !== 'function') {
+  let transactionDepth = 0;
   db.transaction = (fn) => (...args) => {
-    db.exec('BEGIN IMMEDIATE');
+    const savepoint = transactionDepth ? `wc_nested_${transactionDepth}` : null;
+    db.exec(savepoint ? `SAVEPOINT ${savepoint}` : 'BEGIN IMMEDIATE');
+    transactionDepth++;
     try {
       const result = fn(...args);
-      db.exec('COMMIT');
+      db.exec(savepoint ? `RELEASE SAVEPOINT ${savepoint}` : 'COMMIT');
       return result;
     } catch (err) {
-      try { db.exec('ROLLBACK'); } catch (_) {}
+      try {
+        if (savepoint) {
+          db.exec(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+          db.exec(`RELEASE SAVEPOINT ${savepoint}`);
+        } else db.exec('ROLLBACK');
+      } catch (_) {}
       throw err;
+    } finally {
+      transactionDepth--;
     }
   };
 }
 
+require('../services/cosmeticStore').initialize(db);
+require('./trustSafetyMigrations').applyTrustSafetyMigrations(db);
 module.exports = db;

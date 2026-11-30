@@ -1,15 +1,24 @@
 const db = require('../database/db');
+const NotificationProfile = require('../../client/js/notification-profile');
+
+function messageNotificationProfile(message) {
+  let profile = null;
+  try { profile = JSON.parse(message.notification_profile || 'null'); } catch (_) {}
+  return NotificationProfile.fromUser({ wfna: message.notification_wfna, settings: { notificationProfile: profile } });
+}
 
 const Message = {
-  createChannelMessage(channelId, fromUserId, content) {
-    const stmt = db.prepare('INSERT INTO messages (channel_id, from_user_id, content) VALUES (?, ?, ?)');
-    const info = stmt.run(channelId, fromUserId, content);
+  createChannelMessage(channelId, fromUserId, content, replyToId) {
+    const art=require('../services/cosmeticStore').createStore(db).resolveSticker(content);
+    const stmt = db.prepare('INSERT INTO messages (channel_id, from_user_id, content,cosmetic_product_id,cosmetic_variant_id,reply_to_id) VALUES (?, ?, ?,?,?,?)');
+    const info = stmt.run(channelId, fromUserId, content,art?.cosmeticProductId||null,art?.cosmeticVariantId||null,replyToId||null);
     return Message.findById(info.lastInsertRowid);
   },
 
-  createDirectMessage(fromUserId, toUserId, content) {
-    const stmt = db.prepare('INSERT INTO messages (from_user_id, to_user_id, content) VALUES (?, ?, ?)');
-    const info = stmt.run(fromUserId, toUserId, content);
+  createDirectMessage(fromUserId, toUserId, content, replyToId) {
+    const art=require('../services/cosmeticStore').createStore(db).resolveSticker(content);
+    const stmt = db.prepare('INSERT INTO messages (from_user_id, to_user_id, content,cosmetic_product_id,cosmetic_variant_id,reply_to_id) VALUES (?, ?, ?,?,?,?)');
+    const info = stmt.run(fromUserId, toUserId, content,art?.cosmeticProductId||null,art?.cosmeticVariantId||null,replyToId||null);
     return Message.findById(info.lastInsertRowid);
   },
 
@@ -98,7 +107,7 @@ const Message = {
   },
 
   listPinnedForChannel(channelId) {
-    return db.prepare(`SELECT m.*, u.username, u.display_name, u.avatar_url
+    return db.prepare(`SELECT m.*, u.username, u.display_name, u.avatar_url, u.is_bot, u.wfna AS notification_wfna, CASE WHEN json_valid(u.settings_json) THEN json_extract(u.settings_json, '$.notificationProfile') ELSE NULL END AS notification_profile
       FROM messages m JOIN users u ON u.id=m.from_user_id
       WHERE m.channel_id=? AND m.pinned_at IS NOT NULL
       ORDER BY m.pinned_at DESC`).all(channelId);
@@ -107,7 +116,7 @@ const Message = {
   findById(id) {
     return db
       .prepare(
-        `SELECT m.*, u.username, u.display_name, u.avatar_url
+        `SELECT m.*, u.username, u.display_name, u.avatar_url, u.is_bot, u.wfna AS notification_wfna, CASE WHEN json_valid(u.settings_json) THEN json_extract(u.settings_json, '$.notificationProfile') ELSE NULL END AS notification_profile
          FROM messages m JOIN users u ON u.id = m.from_user_id
          WHERE m.id = ?`
       )
@@ -132,7 +141,7 @@ const Message = {
   // / state.friends e só usa msg.author.avatarUrl como último recurso.
   listForChannel(channelId, limit) {
     const n=Math.max(1,Math.min(1000,Number(limit)||300));
-    return db.prepare(`SELECT m.*, u.username, u.display_name
+    return db.prepare(`SELECT m.*, u.username, u.display_name, u.is_bot, u.wfna AS notification_wfna, CASE WHEN json_valid(u.settings_json) THEN json_extract(u.settings_json, '$.notificationProfile') ELSE NULL END AS notification_profile
       FROM messages m JOIN users u ON u.id=m.from_user_id
       WHERE m.id IN (SELECT id FROM messages WHERE channel_id=? ORDER BY id DESC LIMIT ?)
       ORDER BY m.id ASC`).all(channelId,n);
@@ -140,10 +149,50 @@ const Message = {
 
   listForDM(userA, userB, limit) {
     const n=Math.max(1,Math.min(1000,Number(limit)||300));
-    return db.prepare(`SELECT m.*, u.username, u.display_name
+    return db.prepare(`SELECT m.*, u.username, u.display_name, u.is_bot, u.wfna AS notification_wfna, CASE WHEN json_valid(u.settings_json) THEN json_extract(u.settings_json, '$.notificationProfile') ELSE NULL END AS notification_profile
       FROM messages m JOIN users u ON u.id=m.from_user_id
       WHERE m.id IN (SELECT id FROM messages WHERE ((from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)) ORDER BY id DESC LIMIT ?)
       ORDER BY m.id ASC`).all(userA,userB,userB,userA,n);
+  },
+
+  // Valida a mensagem que está sendo respondida: precisa existir e estar na MESMA
+  // conversa (mesmo canal, ou mesma dupla de DM). Devolve o id numérico ou null.
+  resolveReplyTarget(rawId, { channelId, userA, userB }) {
+    const id = Number(rawId);
+    if (!Number.isInteger(id) || id <= 0) return null;
+    const m = db.prepare('SELECT id, channel_id, from_user_id, to_user_id FROM messages WHERE id = ?').get(id);
+    if (!m) return null;
+    if (channelId != null) return Number(m.channel_id) === Number(channelId) ? m : null;
+    if (m.channel_id != null || m.to_user_id == null) return null;
+    const a = Number(userA), b = Number(userB), f = Number(m.from_user_id), to = Number(m.to_user_id);
+    return (f === a && to === b) || (f === b && to === a) ? m : null;
+  },
+
+  // Prévia curta da mensagem respondida, montada na hora de ler (assim acompanha
+  // edições e vira "apagada" quando a original some). Nunca devolve o conteúdo bruto
+  // de mídia/figurinha: só o tipo e, no máximo, o nome do arquivo.
+  replyPreview(id) {
+    const n = Number(id);
+    if (!Number.isInteger(n) || n <= 0) return null;
+    const r = db.prepare('SELECT m.id, m.content, m.from_user_id, u.username, u.display_name FROM messages m JOIN users u ON u.id = m.from_user_id WHERE m.id = ?').get(n);
+    if (!r) return { id: n, deleted: true };
+    const raw = String(r.content || '');
+    const out = { id: r.id, authorId: r.from_user_id, authorName: r.display_name || r.username || 'Usuário', kind: 'text', text: '' };
+    if (raw.startsWith('__MEDIA__:')) {
+      try {
+        const media = JSON.parse(raw.slice(10)), mime = String(media.mime || ''), name = String(media.name || '');
+        const voice = !!media.voice || /^audio-\d{10,}\.(webm|ogg|m4a|mp4)$/i.test(name);
+        out.kind = voice ? 'voice' : mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'file';
+        out.text = voice ? '' : name.slice(0, 80);
+      } catch (_) { out.kind = 'file'; }
+    } else if (/^__(COSMETIC_STICKER|STICKER|PINGOSTICKER)__:/.test(raw)) {
+      out.kind = 'sticker';
+    } else if (raw.startsWith('__SUPER__:')) {
+      out.kind = 'emoji'; out.text = raw.slice(10).trim().slice(0, 16);
+    } else {
+      out.text = raw.replace(/\s+/g, ' ').trim().slice(0, 140);
+    }
+    return out;
   },
 
   toPublic(m) {
@@ -152,15 +201,20 @@ const Message = {
       channelId: m.channel_id,
       toUserId: m.to_user_id,
       content: m.content,
+      ...(require('../services/cosmeticStore').createStore(db).resolveSticker(m.content)||{type:'text'}),
       createdAt: m.created_at,
       editedAt: m.edited_at || null,
       pinnedAt: m.pinned_at || null,
+      replyTo: m.reply_to_id ? Message.replyPreview(m.reply_to_id) : null,
       reactions: [],
       author: {
+        notificationProfile: messageNotificationProfile(m),
+        cosmetics: require('../services/cosmeticStore').createStore(db).loadout(m.from_user_id),
         id: m.from_user_id,
         username: m.username,
         displayName: m.display_name,
         avatarUrl: m.avatar_url,
+        isBot: !!m.is_bot,
       },
     };
   },

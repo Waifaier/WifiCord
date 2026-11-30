@@ -1,6 +1,7 @@
 const express = require('express');
 const ServerModel = require('../models/Server');
 const Channel = require('../models/Channel');
+const PingoBot = require('../services/pingoBot');
 const { parsePositiveInt, isNonEmptyString } = require('../utils/validate');
 const { requireAuth } = require('./auth');
 
@@ -31,6 +32,41 @@ router.get('/', requireAuth, async (req, res, next) => {
     res.json({
       servers: servers.map(ServerModel.toPublic),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Servidores onde o usuário logado pode gerenciar (dono OU tem permissão
+// de manageServer/manageMembers) — usado pelo seletor de servidor do
+// subsite de convite do bot (client/site/index.html), do mesmo jeito que
+// o Discord só deixa escolher servidores onde você tem "Gerenciar
+// servidor". Ver também POST /:serverId/bot/pingo logo abaixo.
+router.get('/manageable', requireAuth, async (req, res, next) => {
+  try {
+    const servers = await ServerModel.listForUser(req.session.userId);
+    const manageable = servers.filter((s) => ServerModel.canManage(s.id, req.session.userId));
+    res.json({ servers: manageable.map(ServerModel.toPublic) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Adiciona o Pingo (bot) como membro do servidor — usado pelo botão
+// "Adicionar" do subsite de convite (client/site/index.html). Só quem
+// gerencia o servidor pode fazer isso, igual convidar um bot de verdade no
+// Discord exige permissão de "Gerenciar servidor".
+router.post('/:serverId/bot/pingo', requireAuth, async (req, res, next) => {
+  try {
+    const serverId = parsePositiveInt(req.params.serverId);
+    const server = serverId && (await ServerModel.findById(serverId));
+    if (!server) return res.status(404).json({ error: 'Servidor não encontrado.' });
+    if (!ServerModel.canManage(serverId, req.session.userId)) {
+      return res.status(403).json({ error: 'Você precisa gerenciar esse servidor pra adicionar o Pingo.' });
+    }
+    const io = req.app.get('io');
+    PingoBot.addToServer(serverId, io);
+    res.json({ ok: true, server: ServerModel.toPublic(server) });
   } catch (err) {
     next(err);
   }
@@ -130,6 +166,7 @@ router.get('/:serverId/members', requireAuth, async (req, res, next) => {
       displayName: m.display_name,
       avatarUrl: m.avatar_url,
       frame: m.frame || null,
+      cosmetics: require('../services/cosmeticStore').createStore(require('../database/db')).loadout(m.id),
       decoration: m.decoration || null,
       status: m.status,
       ownerId: m.owner_id,

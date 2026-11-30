@@ -1,11 +1,20 @@
 const Channel = require('../models/Channel');
 const db = require('../database/db');
+const { createAutomod } = require('../services/automod');
+const automod = createAutomod(db);
 const ServerModel = require('../models/Server');
 const Friendship = require('../models/Friendship');
 const Message = require('../models/Message');
 const User = require('../models/User');
 const ChannelRead = require('../models/ChannelRead');
 const { sendIncomingCallPush, sendMessagePush } = require('../services/push');
+const PingoBot = require('../services/pingoBot');
+const PingoVoice = require('../services/pingoVoice');
+const Slash = require('../services/slashCommands');
+// Deduplicação por usuário também sobrevive à reconexão do socket (10 min).
+const slashRequests = new Map();
+const slashExecutionTimes = new Map();
+const { PINGO_PACK_IDS } = require('../data/pingoStickers');
 const recentRewards = new Map();
 
 const MAX_MESSAGE_LENGTH = 2000;
@@ -15,7 +24,20 @@ const AVATAR_BACKFLIP_ALLOWLIST = new Set(['nanowano', 'waifaier', 'desh', 'neut
 
 const onlineSockets = new Map(); // userId -> Set(socketId)
 const offlineTimers = new Map(); // userId -> Timeout
+const serverCallDisconnectTimers = new Map(); // userId:serverId:channelId -> Timeout
 const lastChannelMessageAt = new Map(); // "channelId:userId" -> timestamp (para slowmode)
+
+function serverCallPresenceKey(userId, serverId, channelId) {
+  return `${userId}:${serverId}:${channelId}`;
+}
+
+function allowSlashExecution(userId,now=Date.now()){
+  const key=String(userId),times=(slashExecutionTimes.get(key)||[]).filter(at=>now-at<10000);
+  if(times.length>=20){slashExecutionTimes.set(key,times);return false;}
+  times.push(now);slashExecutionTimes.set(key,times);
+  if(slashExecutionTimes.size>10000){for(const [id,events] of slashExecutionTimes){if(!events.length||now-events[events.length-1]>=10000)slashExecutionTimes.delete(id);if(slashExecutionTimes.size<=8000)break;}}
+  return true;
+}
 
 // "Ligação perdida": se quem está sendo chamado não tem nenhum socket
 // conectado no momento (app fechado, ou em segundo plano e o Android matou
@@ -35,7 +57,7 @@ const PENDING_CALL_TTL_MS = 45000;
 function pushPreview(content) {
   const raw = String(content || '');
   if (raw.startsWith('__MEDIA__:')) return '📎 Enviou um arquivo';
-  if (raw.startsWith('__STICKER__:')) return '✨ Enviou uma figurinha';
+  if (raw.startsWith('__COSMETIC_STICKER__:') || raw.startsWith('__STICKER__:') || raw.startsWith('__PINGOSTICKER__:')) return '✨ Enviou uma figurinha';
   if (raw.startsWith('__SUPER__:')) return '✨ Enviou um super emoji';
   return raw.length > 160 ? raw.slice(0, 157) + '…' : raw;
 }
@@ -66,6 +88,9 @@ function voiceRoomOccupants(io, serverId, channelId) {
       if (peer && peer.userId) ids.push(Number(peer.userId));
     }
   }
+  // Pingo envia áudio sem socket de navegador: inclui a sessão dele na
+  // presença e no snapshot, sem incluí-lo nos peers humanos do join.
+  ids.push(...PingoVoice.getBotParticipantIds(serverId, channelId));
   return [...new Set(ids)];
 }
 
@@ -82,6 +107,18 @@ function extractMentionedUserIds(content, serverId, authorId) {
     }
   }
   return [...ids];
+}
+
+// Figurinha oficial do Pingo Pack: a mensagem só carrega um identificador
+// (ex.: "pingo_found"), nunca o GIF nem um caminho de arquivo — ver o
+// comentário grande em server/data/pingoStickers.js. Normaliza espaços e
+// confere contra o catálogo fixo antes de deixar persistir; qualquer id
+// fora dele (inventado, com caminho, etc.) é rejeitado aqui, não só
+// escondido no cliente.
+function validatedPingoStickerContent(content) {
+  const stickerId = content.slice('__PINGOSTICKER__:'.length).trim();
+  if (!PINGO_PACK_IDS.has(stickerId)) return null;
+  return '__PINGOSTICKER__:' + stickerId;
 }
 
 function broadcastTyping(io, socket, data, isTyping) {
@@ -196,10 +233,37 @@ function initSockets(io) {
       socket.join(dmRoom(userId, otherId));
     });
 
+    // Catálogo e seletores sempre usam o usuário autenticado do socket.
+    let slashQueries = [];
+    for (const [event, handler] of [['slash:catalog', d => Slash.catalog(userId,d.channelId,io)], ['slash:options', d => Slash.options(userId,d,io)]]) {
+      socket.on(event, (data, ack) => {
+        if(typeof ack !== 'function') return;
+        slashQueries=slashQueries.filter(t=>Date.now()-t<10000);
+        if(slashQueries.length>=40)return ack({error:'Aguarde um instante antes de pesquisar novamente.'});
+        slashQueries.push(Date.now());
+        try { ack(handler(data||{})); } catch(err) { ack({error:err.message}); }
+      });
+    }
     socket.on('channel:message', (data, callback) => {
       callback = typeof callback === 'function' ? callback : () => {};
+      // Repetir uma solicitação não pode repetir uma ação administrativa.
+      let commandEntities;
+      if(data?.slash) {
+        const id=String(data.requestId||'');
+        if(!/^[a-zA-Z0-9-]{12,80}$/.test(id))return callback({error:'Identificador do comando inválido.'});
+        const key=userId+':'+String(data.channelId)+':'+id;
+        for(const [k,v]of slashRequests)if(Date.now()-v.time>600000)slashRequests.delete(k);
+        const previous=slashRequests.get(key);
+        if(previous){if(previous.pending){if(previous.callbacks.length>=8)return callback({error:'Este comando já está em andamento.'});previous.callbacks.push(callback);}else callback(previous.result);return;}
+        if(slashRequests.size>=1000)return callback({error:'Muitos comandos em andamento. Aguarde um instante.'});
+        const record={time:Date.now(),pending:true,callbacks:[callback]};slashRequests.set(key,record);
+        callback=result=>{record.pending=false;record.result=result;for(const cb of record.callbacks)cb(result);record.callbacks=[];};
+        try { const normalized=Slash.normalize(userId,data.channelId,data.slash,io);if(!allowSlashExecution(userId))return callback({error:'Muitos comandos em pouco tempo. Aguarde alguns segundos.'});data={...data,content:normalized.content};commandEntities=normalized.entities; }
+        catch(err){return callback({error:err.message});}
+      }
       const channelId = data && data.channelId;
       let content = data && typeof data.content === 'string' ? data.content.trim() : '';
+      if(data?.type==='sticker'){if(typeof data.cosmeticProductId!=='string'||typeof data.cosmeticVariantId!=='string'||! /^[a-z0-9-]{3,90}$/.test(data.cosmeticProductId)||! /^[a-z0-9-]{1,40}$/.test(data.cosmeticVariantId))return callback({error:'Figurinha inválida.'});content='__COSMETIC_STICKER__:'+data.cosmeticProductId+':'+data.cosmeticVariantId;}
       const sender=User.findById(userId);
       if(User.isChatMuted(sender)) return callback({error:'Você está impedido de enviar mensagens no momento.'});
 
@@ -208,6 +272,14 @@ function initSockets(io) {
       const channel = channelId && Channel.findById(channelId);
       if (!channel || !ServerModel.isMember(channel.server_id, userId) || !Channel.canView(channel,userId)) {
         return callback({ error: 'Não autorizado.' });
+      }
+      if (!content.startsWith('__')) {
+        const moderation = automod.checkChannel({
+          serverId: Number(channel.server_id), channelId: Number(channelId), userId: Number(userId), content,
+          settings: ServerModel.getSettings(channel.server_id),rateLimit:!data?.slash,
+        });
+        if (!moderation.allowed) return callback({ error: 'Mensagem bloqueada pela moderação automática.', code: 'AUTOMOD_BLOCKED', category: moderation.category });
+        if (moderation.action === 'warn') socket.emit('automod:warning', { category: moderation.category });
       }
       const isOwner = Number(ServerModel.findById(channel.server_id)?.owner_id) === Number(userId);
       const slowmode = Number(channel.slowmode_seconds || 0);
@@ -235,7 +307,23 @@ function initSockets(io) {
           content='__MEDIA__:'+JSON.stringify({id:mf.id,url:mf.url,name:mf.original_name,mime:mf.mime_type,size:Number(mf.size_bytes)});
         } catch (_) { return callback({error:'Arquivo de mídia inválido.'}); }
       }
-      const saved = Message.toPublic(Message.createChannelMessage(channelId, userId, content));
+      if (content.startsWith('__COSMETIC_STICKER__:')) {
+        try { content=require('../services/cosmeticStore').createStore(db).sticker(userId,...content.slice('__COSMETIC_STICKER__:'.length).trim().split(':')); }
+        catch(err) { return callback({error:err.status?err.message:'Não foi possível validar a figurinha.'}); }
+      }
+      if (content.startsWith('__PINGOSTICKER__:')) {
+        const validated = validatedPingoStickerContent(content);
+        if (!validated) return callback({ error: 'Figurinha inválida.' });
+        content = validated;
+      }
+      // Resposta a outra mensagem: só vale se a original está NESTE canal. Comando
+      // "/" nunca é resposta. Se a original sumiu, avisa em vez de enviar sem contexto.
+      let replyTarget = null;
+      if (data && data.replyTo != null && !data.slash) {
+        replyTarget = Message.resolveReplyTarget(data.replyTo, { channelId });
+        if (!replyTarget) return callback({ error: 'A mensagem que você está respondendo não existe mais.', code: 'REPLY_GONE' });
+      }
+      const saved = Message.toPublic(Message.createChannelMessage(channelId, userId, content, replyTarget ? replyTarget.id : null));
       saved.reactions = Message.getReactionSummary(saved.id, userId);
       // serverId/channelName vão junto pra quem recebe poder montar uma
       // notificação (ver client/js/notifications.js) sem precisar já estar
@@ -252,12 +340,19 @@ function initSockets(io) {
       // lida" pra ele mesmo quando reconectar noutro dispositivo/aba.
       ChannelRead.markRead(userId, channelId, saved.id);
       const mentionedIds = extractMentionedUserIds(content, channel.server_id, userId);
+      // Responder também avisa o autor da mensagem original (como uma menção), se ele
+      // ainda é membro e enxerga o canal.
+      const replyOnlyIds = new Set();
+      if (replyTarget) {
+        const replied = Number(replyTarget.from_user_id);
+        if (replied !== Number(userId) && !mentionedIds.includes(replied) && ServerModel.isMember(channel.server_id, replied) && Channel.canView(channel, replied)) { mentionedIds.push(replied); replyOnlyIds.add(replied); }
+      }
       Message.addMentions(saved.id, mentionedIds);
       mentionedIds.forEach(function (mentionedId) {
-        io.to(userRoom(mentionedId)).emit('mention:new', { serverId: channel.server_id, channelId, messageId: saved.id, fromUserId: userId });
+        io.to(userRoom(mentionedId)).emit('mention:new', { serverId: channel.server_id, channelId, messageId: saved.id, fromUserId: userId, reply: replyOnlyIds.has(mentionedId) });
         // Só push pra quem foi @mencionado, não pro canal inteiro — igual
         // Discord: mensagem solta de canal não acorda ninguém, menção sim.
-        if (!onlineSockets.get(mentionedId)?.size) {
+        { // Socket conectado não prova que o Android está em primeiro plano.
           const author = User.findById(userId);
           sendMessagePush(mentionedId, {
             fromUserId: userId,
@@ -265,19 +360,31 @@ function initSockets(io) {
             fromAvatar: author?.avatarUrl,
             preview: pushPreview(content),
             kind: 'channel',
+            messageId: saved.id,
             channelId,
             serverId: channel.server_id,
             channelName: channel.name,
           }).catch(() => {});
         }
       });
-      callback({ message: saved });
+      if(!data.slash)callback({ message: saved });
+
+      // Comando "/algo" pro Pingo (bot do servidor) — ver
+      // server/services/pingoBot.js. Roda depois do callback/emit de cima
+      // pra não atrasar nem arriscar quebrar o envio da mensagem normal do
+      // usuário; se não for um comando, ou o Pingo não for membro desse
+      // servidor, maybeHandleCommand não faz nada.
+      try { const handled=PingoBot.maybeHandleCommand({ io, channel, userId, content, commandEntities,
+        adminMfaVerified: socket.request.session?.mfaVerified === true,
+        adminAuthenticatedAt: Number(socket.request.session?.authenticatedAt || 0),
+        onResult:data.slash?result=>callback({message:saved,...result}):undefined });if(data.slash&&!handled)callback({message:saved,error:'O Pingo não está disponível neste servidor.'}); } catch (err) { console.error('Pingo: erro no hook de comando:', err);if(data.slash)callback({message:saved,error:'Não foi possível concluir o comando.'}); }
     });
 
     socket.on('dm:message', (data, callback) => {
       callback = typeof callback === 'function' ? callback : () => {};
       const toUserId = data && data.toUserId;
       let content = data && typeof data.content === 'string' ? data.content.trim() : '';
+      if(data?.type==='sticker'){if(typeof data.cosmeticProductId!=='string'||typeof data.cosmeticVariantId!=='string'||! /^[a-z0-9-]{3,90}$/.test(data.cosmeticProductId)||! /^[a-z0-9-]{1,40}$/.test(data.cosmeticVariantId))return callback({error:'Figurinha inválida.'});content='__COSMETIC_STICKER__:'+data.cosmeticProductId+':'+data.cosmeticVariantId;}
       const sender=User.findById(userId);
       if(User.isChatMuted(sender)) return callback({error:'Você está impedido de enviar mensagens no momento.'});
 
@@ -286,6 +393,8 @@ function initSockets(io) {
       if (!Friendship.areFriends(userId, toUserId)) {
         return callback({ error: 'Vocês precisam ser amigos para conversar.' });
       }
+      const directModeration = automod.checkDirect({ userId: Number(userId), otherUserId: Number(toUserId), content });
+      if (!directModeration.allowed) return callback({ error: 'Aguarde antes de enviar mensagens repetidas.', code: 'AUTOMOD_BLOCKED', category: directModeration.category });
       if (content.startsWith('__SUPER__:')) {
         const emoji = content.slice(10).trim();
         if (!SUPER_EMOJIS.has(emoji)) return callback({ error: 'Super emoji inválido.' });
@@ -302,19 +411,34 @@ function initSockets(io) {
           content='__MEDIA__:'+JSON.stringify({id:mf.id,url:mf.url,name:mf.original_name,mime:mf.mime_type,size:Number(mf.size_bytes)});
         } catch (_) { return callback({error:'Arquivo de mídia inválido.'}); }
       }
+      if (content.startsWith('__COSMETIC_STICKER__:')) {
+        try { content=require('../services/cosmeticStore').createStore(db).sticker(userId,...content.slice('__COSMETIC_STICKER__:'.length).trim().split(':')); }
+        catch(err) { return callback({error:err.status?err.message:'Não foi possível validar a figurinha.'}); }
+      }
+      if (content.startsWith('__PINGOSTICKER__:')) {
+        const validated = validatedPingoStickerContent(content);
+        if (!validated) return callback({ error: 'Figurinha inválida.' });
+        content = validated;
+      }
 
-      const saved = Message.toPublic(Message.createDirectMessage(userId, toUserId, content));
+      let replyTarget = null;
+      if (data && data.replyTo != null) {
+        replyTarget = Message.resolveReplyTarget(data.replyTo, { userA: userId, userB: toUserId });
+        if (!replyTarget) return callback({ error: 'A mensagem que você está respondendo não existe mais.', code: 'REPLY_GONE' });
+      }
+      const saved = Message.toPublic(Message.createDirectMessage(userId, toUserId, content, replyTarget ? replyTarget.id : null));
       saved.reactions = Message.getReactionSummary(saved.id, userId);
       rewardMessage(userId, content);
       io.to(dmRoom(userId, toUserId)).emit('dm:message', saved);
       io.to(userRoom(toUserId)).emit('dm:message', saved);
-      if (!onlineSockets.get(Number(toUserId))?.size) {
+      { // Push também atende dispositivos em segundo plano com socket vivo.
         sendMessagePush(toUserId, {
           fromUserId: userId,
           fromName: sender?.displayName || sender?.username,
           fromAvatar: sender?.avatarUrl,
           preview: pushPreview(content),
           kind: 'dm',
+          messageId: saved.id,
         }).catch(() => {});
       }
       callback({ message: saved });
@@ -373,9 +497,13 @@ function initSockets(io) {
       return Number.isInteger(Number(toUserId)) && Number(toUserId)!==Number(userId) && Friendship.areFriends(userId,Number(toUserId)) && !User.isBanned(me) && !User.isVoiceMuted(me) && !User.isBanned(target) && !User.isVoiceMuted(target);
     }
 
-    socket.on('call:offer', (data) => {
+    socket.on('call:offer', (data, ack) => {
+      // 'ack' é opcional (clientes antigos não mandam): devolve a quem liga se o convite foi aceito e se a pessoa
+      // está online — antes a ligação sumia em silêncio (não são amigos, conta banida/mutada, etc.).
+      const reply = typeof ack === 'function' ? ack : () => {};
       const toUserId = Number(data && data.toUserId);
-      if (!canCall(toUserId) || !data?.sdp) return;
+      if (!canCall(toUserId) || !data?.sdp) { reply({ ok: false, reason: 'not-allowed' }); return; }
+      reply({ ok: true, online: (onlineSockets.get(toUserId)?.size || 0) > 0 });
       const callType = data.callType === 'audio' ? 'audio' : 'video';
       const isFreshCall = data.renegotiation !== true;
       // Só guarda/repete convite novo — uma renegociação (ICE restart etc.)
@@ -392,7 +520,7 @@ function initSockets(io) {
       // Ninguém com socket aberto pra receber ao vivo agora — manda um push
       // pra acordar o app no celular (ver server/services/push.js; vira
       // no-op silencioso até o Firebase estar configurado).
-      if (isFreshCall && !onlineSockets.get(toUserId)?.size) {
+      if (isFreshCall) {
         const caller = User.findById(userId);
         sendIncomingCallPush(toUserId, {
           fromUserId: userId,
@@ -446,6 +574,12 @@ function initSockets(io) {
       const channel = Channel.findById(channelId);
       if (!serverId || !channel || Number(channel.server_id)!==serverId || !ServerModel.isMember(serverId,userId) || !Channel.canView(channel,userId)) return callback({error:'Não autorizado.'});
       const room='server-call:'+serverId+':'+channelId;
+      const presenceKey = serverCallPresenceKey(userId, serverId, channelId);
+      const pendingDisconnect = serverCallDisconnectTimers.get(presenceKey);
+      if (pendingDisconnect) {
+        clearTimeout(pendingDisconnect);
+        serverCallDisconnectTimers.delete(presenceKey);
+      }
       const peers=[]; const roomSet=io.sockets.adapter.rooms.get(room); if(roomSet){for(const sid of roomSet){const peer=io.sockets.sockets.get(sid);if(peer&&peer.userId!==userId)peers.push(Number(peer.userId));}}
       const uniquePeers=[...new Set(peers)];
       const voiceLimit=Number(ServerModel.getSettings(serverId)?.voiceUserLimit)||0;
@@ -453,9 +587,31 @@ function initSockets(io) {
         return callback({ error: 'Este canal de voz atingiu o limite de ' + voiceLimit + ' pessoas.' });
       }
       socket.join(room); socket.data.serverCall={serverId,channelId,room};
-      callback({ok:true,peers:uniquePeers});
+      callback({ok:true,peers:uniquePeers,music:PingoVoice.getMusicState(serverId,channelId)});
       socket.to(room).emit('server-call:user-joined',{userId,serverId,channelId});
       io.to(serverRoom(serverId)).emit('server-call:presence', { channelId, userIds: voiceRoomOccupants(io, serverId, channelId) });
+      // Se o Pingo já estiver tocando música nesse canal (ver
+      // server/services/pingoVoice.js), conecta com quem acabou de entrar
+      // também — sem isso, só quem já estava na call antes do /tocar
+      // ouviria alguma coisa.
+      try { PingoVoice.handleUserJoined(io, serverId, channelId, userId); } catch (err) { console.error('Pingo (voz): erro no hook de entrada na call:', err); }
+    });
+    // Só quem está no canal pode pedir uma nova oferta do bot; nunca
+    // encaminha oferta humana para uma sala vazia do usuário virtual.
+    socket.on('server-call:bot-reconnect',data=>{
+      const sc=socket.data.serverCall;const serverId=Number(data?.serverId),channelId=Number(data?.channelId);
+      if(!sc||sc.serverId!==serverId||sc.channelId!==channelId||!ServerModel.isMember(serverId,userId))return;
+      PingoVoice.handleUserReconnect(io,serverId,channelId,userId);
+    });
+    socket.on('server-call:media-state',data=>{
+      const sc=socket.data.serverCall;
+      if(!sc||Number(data?.serverId)!==sc.serverId||Number(data?.channelId)!==sc.channelId)return;
+      socket.to(sc.room).emit('server-call:media-state',{userId,serverId:sc.serverId,channelId:sc.channelId,camera:!!data.camera,screen:!!data.screen});
+    });
+    socket.on('server-call:media-capability',data=>{
+      const sc=socket.data.serverCall,profile=String(data?.profile||'');
+      if(!sc||Number(data?.serverId)!==sc.serverId||Number(data?.channelId)!==sc.channelId||!['low','standard','high'].includes(profile))return;
+      socket.to(sc.room).emit('server-call:media-capability',{userId,serverId:sc.serverId,channelId:sc.channelId,profile});
     });
     socket.on('server-call:presence-snapshot', (data, callback) => {
       callback = typeof callback === 'function' ? callback : () => {};
@@ -467,9 +623,15 @@ function initSockets(io) {
       callback({ ok: true, presence });
     });
     socket.on('server-call:offer', data=>{const to=Number(data?.toUserId),serverId=Number(data?.serverId),channelId=Number(data?.channelId);if(!to||!serverId||!channelId||!ServerModel.isMember(serverId,userId))return;io.to(userRoom(to)).emit('server-call:offer',{fromUserId:userId,serverId,channelId,sdp:data.sdp,callType:data.callType==='video'?'video':'audio'});});
-    socket.on('server-call:answer', data=>{const to=Number(data?.toUserId),serverId=Number(data?.serverId),channelId=Number(data?.channelId);if(!to||!serverId||!channelId||!ServerModel.isMember(serverId,userId))return;io.to(userRoom(to)).emit('server-call:answer',{fromUserId:userId,serverId,channelId,sdp:data.sdp});});
-    socket.on('server-call:ice', data=>{const to=Number(data?.toUserId),serverId=Number(data?.serverId),channelId=Number(data?.channelId);if(!to||!serverId||!channelId||!data?.candidate||!ServerModel.isMember(serverId,userId))return;io.to(userRoom(to)).emit('server-call:ice',{fromUserId:userId,serverId,channelId,candidate:data.candidate});});
-    socket.on('server-call:leave', data=>{const sc=socket.data.serverCall;if(!sc)return;const room=sc.room;socket.leave(room);socket.to(room).emit('server-call:user-left',{userId,serverId:sc.serverId,channelId:sc.channelId});socket.data.serverCall=null;io.to(serverRoom(sc.serverId)).emit('server-call:presence',{channelId:sc.channelId,userIds:voiceRoomOccupants(io,sc.serverId,sc.channelId)});});
+    // 'server-call:answer' e 'server-call:ice' normalmente só repassam de
+    // um socket humano pra outro (io.to(userRoom(to))). O Pingo não tem
+    // socket de verdade, então quando 'to' é o ID dele, essas duas
+    // mensagens são desviadas pro registro interno de RTCPeerConnections
+    // do pingoVoice.js em vez de caírem num quarto vazio — ver o comentário
+    // grande no topo desse arquivo.
+    socket.on('server-call:answer', data=>{const to=Number(data?.toUserId),serverId=Number(data?.serverId),channelId=Number(data?.channelId);if(!to||!serverId||!channelId||!ServerModel.isMember(serverId,userId))return;if(to===PingoBot.getPingoId()){PingoVoice.handleAnswer(serverId,channelId,userId,data.sdp);return;}io.to(userRoom(to)).emit('server-call:answer',{fromUserId:userId,serverId,channelId,sdp:data.sdp});});
+    socket.on('server-call:ice', data=>{const to=Number(data?.toUserId),serverId=Number(data?.serverId),channelId=Number(data?.channelId);if(!to||!serverId||!channelId||!data?.candidate||!ServerModel.isMember(serverId,userId))return;if(to===PingoBot.getPingoId()){PingoVoice.handleIce(serverId,channelId,userId,data.candidate);return;}io.to(userRoom(to)).emit('server-call:ice',{fromUserId:userId,serverId,channelId,candidate:data.candidate});});
+    socket.on('server-call:leave', data=>{const sc=socket.data.serverCall;if(!sc)return;const room=sc.room;socket.leave(room);socket.to(room).emit('server-call:user-left',{userId,serverId:sc.serverId,channelId:sc.channelId});socket.data.serverCall=null;io.to(serverRoom(sc.serverId)).emit('server-call:presence',{channelId:sc.channelId,userIds:voiceRoomOccupants(io,sc.serverId,sc.channelId)});try{PingoVoice.handleUserLeft(sc.serverId,sc.channelId,userId);}catch(err){console.error('Pingo (voz): erro no hook de saída da call:',err);}});
 
     socket.on('message:delete', (data, callback) => {
       callback = typeof callback === 'function' ? callback : () => {};
@@ -542,11 +704,24 @@ function initSockets(io) {
       if (!message || Number(message.from_user_id) !== Number(userId)) {
         return callback({ error: 'Você só pode editar suas próprias mensagens.' });
       }
-      if (String(message.content).startsWith('__MEDIA__:') || String(message.content).startsWith('__STICKER__:') || String(message.content).startsWith('__SUPER__:')) {
+      if (String(message.content).startsWith('__COSMETIC_STICKER__:') || String(message.content).startsWith('__MEDIA__:') || String(message.content).startsWith('__STICKER__:') || String(message.content).startsWith('__SUPER__:') || String(message.content).startsWith('__PINGOSTICKER__:')) {
         return callback({ error: 'Esse tipo de mensagem não pode ser editado.' });
       }
       if (!canAccessMessage(userId, message)) return callback({ error: 'Não autorizado.' });
 
+      if (message.channel_id) {
+        const channel = Channel.findById(message.channel_id);
+        if (channel && !content.startsWith('__')) {
+          const moderation = automod.checkChannel({
+            serverId: Number(channel.server_id), channelId: Number(message.channel_id), userId: Number(userId), content,
+            settings: ServerModel.getSettings(channel.server_id), rateLimit: false,
+          });
+          if (!moderation.allowed) return callback({ error: 'Edição bloqueada pela moderação automática.', code: 'AUTOMOD_BLOCKED', category: moderation.category });
+          if (moderation.action === 'warn') socket.emit('automod:warning', { category: moderation.category });
+        }
+      }
+
+      if(content.startsWith('__COSMETIC_STICKER__:'))return callback({error:'Envie a figurinha pelo seletor, sem substituir uma mensagem de texto.'});
       const updated = Message.toPublic(Message.editContent(messageId, content));
       updated.reactions = Message.getReactionSummary(messageId, userId);
       const payload = { messageId, content: updated.content, editedAt: updated.editedAt };
@@ -601,10 +776,40 @@ function initSockets(io) {
       io.to(userRoom(toUserId)).emit('call:speaking',{fromUserId:userId,speaking:!!data.speaking});
     });
 
+    // Chamada 1:1: início/fim da apresentação de tela, para o outro lado
+    // limpar o palco na hora (sem depender do 'mute' da track remota).
+    socket.on('call:media-state', (data) => {
+      const toUserId=Number(data&&data.toUserId);
+      if(!canCall(toUserId)) return;
+      io.to(userRoom(toUserId)).emit('call:media-state',{fromUserId:userId,screen:!!data.screen});
+    });
+    socket.on('call:media-capability', (data) => {
+      const toUserId=Number(data&&data.toUserId),profile=String(data?.profile||'');
+      if(!canCall(toUserId)||!['low','standard','high'].includes(profile))return;
+      io.to(userRoom(toUserId)).emit('call:media-capability',{fromUserId:userId,profile});
+    });
+
     socket.on('admin:effect:ack', ()=>{});
 
     socket.on('disconnect', () => {
-      const sc=socket.data.serverCall; if(sc){socket.to(sc.room).emit('server-call:user-left',{userId,serverId:sc.serverId,channelId:sc.channelId});io.to(serverRoom(sc.serverId)).emit('server-call:presence',{channelId:sc.channelId,userIds:voiceRoomOccupants(io,sc.serverId,sc.channelId)});}
+      const sc=socket.data.serverCall;
+      if(sc){
+        const key=serverCallPresenceKey(userId,sc.serverId,sc.channelId);
+        clearTimeout(serverCallDisconnectTimers.get(key));
+        // Uma queda breve do socket de sinalização não encerra a mídia WebRTC.
+        // Aguarda a reconexão do Socket.IO antes de anunciar a saída e fazer
+        // os demais clientes destruírem seus peers ainda ativos.
+        const timer=setTimeout(()=>{
+          serverCallDisconnectTimers.delete(key);
+          const roomSet=io.sockets.adapter.rooms.get(sc.room);
+          const sameUserStillJoined=roomSet&&[...roomSet].some(sid=>io.sockets.sockets.get(sid)?.userId===userId);
+          if(sameUserStillJoined)return;
+          socket.to(sc.room).emit('server-call:user-left',{userId,serverId:sc.serverId,channelId:sc.channelId});
+          io.to(serverRoom(sc.serverId)).emit('server-call:presence',{channelId:sc.channelId,userIds:voiceRoomOccupants(io,sc.serverId,sc.channelId)});
+          try{PingoVoice.handleUserLeft(sc.serverId,sc.channelId,userId);}catch(err){console.error('Pingo (voz): erro no hook de desconexão da call:',err);}
+        },10000);
+        serverCallDisconnectTimers.set(key,timer);
+      }
       const set = onlineSockets.get(userId);
       if (set) {
         set.delete(socket.id);

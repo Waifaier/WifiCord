@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+// Carrega o .env ANTES de abrir o banco — sem isso, se SQLITE_PATH estiver
+// customizado no .env (produção, por exemplo), este script abre um banco
+// diferente do que o servidor de verdade usa (mesma causa raiz do bug do
+// avatar do Pingo "usuário não encontrado", ver scripts/set-pingo-avatar.js).
+require('dotenv').config();
 const db=require('../server/database/db');
 const User=require('../server/models/User');
 const username=process.argv[2];

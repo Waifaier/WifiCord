@@ -1,5 +1,8 @@
 // Sistema de áudio 100% sintetizado (Web Audio API) — sons originais, sem arquivos externos.
 import { settings, onSettings } from './settings.js';
+import { AREA_AMBIENCE_LOOPS } from '/jogos/meia-lua/shared/areaProfiles.js';
+import { installSamples } from './audio-samples.js?v=20261116-s1';
+import { installRemaster } from './audio-remaster.js?v=20261116-r1';
 
 // Timbre de grito por animatrônico (jumpscare): cada um tem uma "voz"
 // diferente — grave e gutural, agudo e insetóide, metálico, etc. — pra não
@@ -12,6 +15,7 @@ const JUMPSCARE_VOICES = {
   lume: { base: 720, harsh: 520, top: 5400, growl: 90, growl2: 140 }, // guincho agudo de inseto
   gregorio: { base: 75, harsh: 50, top: 1400, growl: 24, growl2: 41 }, // rugido metálico pesado
   maestro: { base: 200, harsh: 300, top: 2200, growl: 47, growl2: 73 }, // acorde dissonante, quase musical
+  alto: { base: 51, harsh: 96, top: 740, growl: 19, growl2: 31 }, // contrapeso e cabo tensionado
 };
 
 class AudioSystem {
@@ -28,6 +32,8 @@ class AudioSystem {
     this.heartbeatUntil = 0;
     this.nextBeat = 0;
     this.nextCreak = 0;
+    this.sampleBuffers = new Map();
+    this.sampleLoads = new Map();
   }
 
   unlock() {
@@ -42,7 +48,8 @@ class AudioSystem {
     this.sfxBus.connect(this.master);
     // leve compressão para evitar estouro nos jumpscares
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -10; comp.ratio.value = 6;
+    comp.threshold.value = -18; comp.ratio.value = 8;
+    comp.knee.value = 12; comp.attack.value = .008; comp.release.value = .18;
     this.master.connect(comp);
     comp.connect(ctx.destination);
     this.applyVolumes();
@@ -68,6 +75,59 @@ class AudioSystem {
     this.dist.connect(this.distGain);
     this.distGain.connect(this.sfxBus);
     this.ready = true;
+    // São seis arquivos curtos, carregados uma vez depois do gesto de áudio.
+    // O jogo continua usando síntese imediatamente se a rede ou o decode falhar.
+    void this.preloadScareSamples();
+  }
+
+  async preloadScareSamples() {
+    if (!this.ready || !this.ctx) return;
+    const files = ['tonho', 'marola', 'lume', 'gregorio', 'maestro'].map(kind => [`jumpscare_${kind}`, `jumpscare_${kind}.mp3`]);
+    files.push(['fatalTail', 'fatalTail.mp3']);
+    await Promise.all(files.map(async ([key, file]) => {
+      if (this.sampleBuffers.has(key) || this.sampleLoads.has(key)) return this.sampleLoads.get(key);
+      const task = (async () => {
+        try {
+          const response = await fetch(`/jogos/meia-lua/audio/jumpscare/${encodeURIComponent(file)}`);
+          if (!response.ok) return null;
+          const encoded = await response.arrayBuffer();
+          const buffer = await this.ctx.decodeAudioData(encoded.slice(0));
+          let peak = 0;
+          for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+            const samples = buffer.getChannelData(channel);
+            for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+          }
+          this.sampleBuffers.set(key, { buffer, peak: peak || 1 });
+          return buffer;
+        } catch {
+          return null;
+        } finally {
+          this.sampleLoads.delete(key);
+        }
+      })();
+      this.sampleLoads.set(key, task);
+      return task;
+    }));
+  }
+
+  playSample(sample, when, vol, pan = 0, { peakTarget = 0.46, gainCap = 0.56 } = {}) {
+    if (!this.ready || !sample?.buffer) return false;
+    const source = this.ctx.createBufferSource();
+    source.buffer = sample.buffer;
+    const gain = this.ctx.createGain();
+    let panner = null;
+    // Normaliza picos e limita a saída da amostra antes do compressor mestre.
+    gain.gain.value = Math.max(0, Math.min(gainCap, peakTarget / sample.peak) * Math.max(0, Math.min(1, vol)));
+    source.connect(gain);
+    if (pan && this.ctx.createStereoPanner) {
+      panner = this.ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      gain.connect(panner);
+      panner.connect(this.sfxBus);
+    } else gain.connect(this.sfxBus);
+    source.start(Math.max(this.now, when));
+    source.onended = () => { try { source.disconnect(); gain.disconnect(); panner?.disconnect(); } catch {} };
+    return true;
   }
 
   duck(seconds = 0.12) {
@@ -156,8 +216,47 @@ class AudioSystem {
   play(name, { vol = 1, pan = 0, variant } = {}) {
     if (!this.ready || vol <= 0.01) return;
     const t = this.now;
+    if (name === 'jumpscare' || name === 'jumpscareFatal') {
+      const voiceFor = { alto: 'gregorio', marola: 'marola', lume: 'lume', pipoca: 'tonho' };
+      const voice = this.sampleBuffers.has(`jumpscare_${variant}`) ? variant : (voiceFor[variant] || 'tonho');
+      const sample = this.sampleBuffers.get(`jumpscare_${voice}`);
+      if (sample) {
+        const level = settings.intenseEffects ? vol : vol * 0.68;
+        const scareGain = settings.intenseEffects ? { peakTarget: 0.72, gainCap: 0.78 } : {};
+        this.playSample(sample, t, level, pan, scareGain);
+        if (name === 'jumpscareFatal') {
+          const tail = this.sampleBuffers.get('fatalTail');
+          if (tail) this.playSample(tail, t + Math.min(0.62, sample.buffer.duration * 0.58), level * 0.56, pan, settings.intenseEffects ? { peakTarget: 0.64, gainCap: 0.7 } : {});
+        }
+        this.duck(0.4);
+        return;
+      }
+      // Efeitos intensos desligados reduzem o ganho também no fallback sintetizado.
+      if (!settings.intenseEffects) vol *= 0.68;
+    }
+    this.effectTimes ||= new Map();
+    const quiet = ['whisper','metal','child','breathDistant','stepsBehind'].includes(name);
+    if (quiet && t - (this.effectTimes.get(name) ?? -Infinity) < 1.2) return;
+    if (quiet) this.effectTimes.set(name,t);
     const o = this.out(vol, pan);
     switch (name) {
+      case 'woodTap': case 'pipeKnock': case 'handle': case 'chain': case 'utensils': case 'glass':
+      case 'wetStep': case 'water': case 'drip': case 'paper': case 'curtain': case 'cartWheel': case 'vent':
+      case 'motorStop': case 'motorStart': case 'buzzShort': case 'relayTick': {
+        // Materiais do cenário, com envelopes curtos. Sem novos loops/timers.
+        const materials = {
+          woodTap:[180,.12,.8],pipeKnock:[420,.22,4],handle:[920,.18,2],chain:[2100,.32,3],
+          utensils:[2800,.26,4],glass:[3700,.38,6],wetStep:[380,.28,.8],water:[2300,.8,.6],
+          drip:[1400,.13,5],paper:[4200,.45,.7],curtain:[650,.85,.7],cartWheel:[310,.7,3],
+          vent:[170,.6,2],motorStop:[110,.7,2],motorStart:[65,.8,2],buzzShort:[130,.4,3],relayTick:[1200,.08,1],
+        };
+        const [freq,duration,q] = materials[name];
+        this.noise(o,t,duration,{type:'bandpass',freq,q,vol:.32,attack:duration>.4?.06:.006});
+        if (['pipeKnock','glass','woodTap','drip'].includes(name)) this.tone(o,t,duration,{type:'sine',freq,freqEnd:freq*.83,vol:.12,attack:.004});
+        if (name==='motorStop'||name==='motorStart') this.tone(o,t,duration,{type:'triangle',freq,freqEnd:name==='motorStop'?32:125,vol:.12,attack:.05});
+        if (name==='chain'||name==='utensils') this.noise(o,t+.13,.1,{type:'bandpass',freq:freq*.7,q:4,vol:.2,attack:.004});
+        break;
+      }
       case 'step': this.noise(o, t, 0.09, { freq: 500 + Math.random() * 300, vol: 0.25 }); break;
       case 'animStep':
         this.noise(o, t, 0.16, { freq: 180, vol: 0.6 });
@@ -226,67 +325,37 @@ class AudioSystem {
         for (let r = 0; r < 3; r++) for (let i = 0; i < 10; i++) this.tone(o, t + r * 1.2 + i * 0.05, 0.045, { type: 'square', freq: i % 2 ? 800 : 950, vol: 0.06 });
         break;
       case 'phonePick': this.noise(o, t, 0.5, { type: 'highpass', freq: 2000, vol: 0.2 }); break;
-      case 'scream':
-        this.tone(o, t, 0.9, { type: 'sawtooth', freq: 480, freqEnd: 180, vol: 0.5 });
-        this.tone(o, t, 0.9, { type: 'square', freq: 520, freqEnd: 150, vol: 0.3, detune: 40 });
-        this.noise(o, t, 1.0, { freq: 3000, vol: 0.8, freqEnd: 400 });
+      case 'bite':
+        // Fechamento da mandíbula, peso e atrito; curto, sem música de aviso.
+        this.noise(o, t, .12, { type: 'bandpass', freq: 1450, q: 1.1, vol: .62, attack: .002, freqEnd: 620 });
+        this.tone(o, t, .24, { type: 'triangle', freq: 92, freqEnd: 34, vol: .52, attack: .004 });
+        this.noise(o, t + .035, .2, { type: 'lowpass', freq: 430, vol: .42, attack: .006 });
+        this.tone(o, t + .045, .11, { type: 'square', freq: 740, freqEnd: 180, vol: .13, attack: .002 });
+        this.duck(.2);
         break;
-      case 'jumpscare': {
-        const v = JUMPSCARE_VOICES[variant] || JUMPSCARE_VOICES.tonho;
-        const jit = (pct = 0.06) => 1 + (Math.random() * 2 - 1) * pct; // +/- variação a cada susto, pra nunca soar idêntico
-
-        // 0) IMPACTO instantâneo — estalo em espectro cheio + soco de sub
-        // grave distorcido, com ataque quase em degrau (não uma "crescida"
-        // suave). É esse golpe seco no primeiro instante que faz o som ser
-        // sentido como um susto de verdade, e não só um grito qualquer.
-        this.noise(o, t, 0.05, { type: 'highpass', freq: 600, vol: 1, attack: 0.0004 });
-        this.noise(o, t, 0.045, { type: 'lowpass', freq: 9000, vol: 0.95, attack: 0.0004 });
-        const punch = this.ctx.createGain(); punch.gain.value = 1; punch.connect(this.dist);
-        this.tone(punch, t, 0.28, { type: 'square', freq: 42 * jit(), freqEnd: 19, vol: 1, attack: 0.0004 });
-
-        // grito metálico distorcido (voz varia por animatrônico) + impacto
-        // grave + estática — tudo mais alto e mais brusco que antes.
-        const d = this.ctx.createGain();
-        d.gain.value = 1;
-        d.connect(this.dist);
-        const t0 = t + 0.045;
-
-        // 1) corpo do grito: duas vozes em modulação de anel (portadora ×
-        // modulador), desafinadas entre si, cada uma na taxa de "growl"
-        // própria do animatrônico — dá aquele timbre metálico/errado, bem
-        // mais hostil do que uma varredura de frequência "limpa".
-        this.ringMod(d, t0, 1.1 * jit(0.05), {
-          type: 'sawtooth', freq: v.base * jit(), freqEnd: v.base * 0.26,
-          mod: v.growl, modEnd: v.growl * 0.45, vol: 0.65, attack: 0.0015,
-        });
-        this.ringMod(d, t0, 1.0 * jit(0.05), {
-          type: 'square', freq: v.base * 1.5 * jit(), freqEnd: v.base * 0.42,
-          mod: v.growl2, modEnd: v.growl2 * 0.55, vol: 0.42, attack: 0.0015, detune: 25,
-        });
-        this.tone(d, t0, 1.2, { type: 'sawtooth', freq: v.harsh, freqEnd: v.harsh * 0.3, vol: 0.4, attack: 0.003 });
-
-        // 2) grito agudo "quebrando" — em vez de um tom limpo, uma rajada
-        // de saltos de pitch aleatórios: imita a instabilidade real de uma
-        // voz forçada no limite, o que perturba muito mais que uma nota só.
-        for (let i = 0, tt = t0; i < 24 && tt < t0 + 0.85; i++) {
-          this.tone(d, tt, 0.045 + Math.random() * 0.03, { type: 'square', freq: v.top * (0.3 + Math.random() * 0.85), vol: 0.34, attack: 0.001 });
-          tt += 0.018 + Math.random() * 0.04;
-        }
-
-        // 3) ruído em banda larga varrendo pra baixo (corpo/textura) + sub
-        // grave por fora da distorção (pra sobrar peso "limpo" sentido no
-        // peito em caixas melhores, além da versão distorcida do soco).
-        this.noise(d, t0, 1.3, { type: 'bandpass', freq: 3400, q: 0.4, vol: 1, attack: 0.0015, freqEnd: 380 });
-        this.tone(o, t0, 0.95, { type: 'sine', freq: 100, freqEnd: 23, vol: 1, attack: 0.001 });
-        this.noise(o, t0, 0.32, { type: 'lowpass', freq: 160, vol: 1, attack: 0.001 });
-        this.duck(1.5);
+      case 'scream':
+        // O aviso ouvido pelos colegas é impacto físico, sem grito sintético.
+        this.noise(o,t,.24,{type:'bandpass',freq:380,q:1.2,vol:.3,attack:.012}); break;
+      case 'altoApproach':
+        this.noise(o,t,.65,{type:'bandpass',freq:260,q:3,vol:.24,attack:.08});
+        this.tone(o,t+.1,.5,{freq:67,freqEnd:49,vol:.16,attack:.06});
+        this.noise(o,t+.8,.12,{type:'bandpass',freq:820,vol:.18,attack:.01}); break;
+      case 'jumpscare': case 'jumpscareFatal': {
+        // Massa, atrito e articulação: cada corpo tem uma resposta curta própria.
+        const profiles = {
+          tonho:[82,460,.48,.012], marola:[58,270,.7,.035], lume:[145,1150,.27,.006],
+          gregorio:[43,330,.65,.015], maestro:[96,620,.8,.06], alto:[51,740,.56,.009],
+        };
+        const [base,metal,duration,attack] = profiles[variant] || profiles.tonho;
+        o.gain.value *= .65;
+        this.noise(o,t,duration,{type:'bandpass',freq:metal,q:1.6,vol:.42,attack,freqEnd:metal*.55});
+        this.tone(o,t,.32,{type:'sine',freq:base,freqEnd:base*.6,vol:.3,attack:.012});
+        this.noise(o,t+.09,.13,{type:'lowpass',freq:1300,vol:.2,attack:.008});
+        if (variant==='maestro') this.tone(o,t+.12,.55,{freq:base*1.06,freqEnd:base*.8,vol:.12,attack:.05});
+        if (variant==='alto') this.noise(o,t+.22,.16,{type:'bandpass',freq:360,q:4,vol:.22,attack:.01});
+        this.duck(.4);
         break;
       }
-      case 'jumpscareFatal':
-        this.play('jumpscare', { vol, variant });
-        this.tone(o, t + 0.9, 1.4, { type: 'sawtooth', freq: 55, freqEnd: 30, vol: 0.6 });
-        this.noise(o, t + 1.0, 1.2, { type: 'highpass', freq: 3000, vol: 0.5, attack: 0.3 });
-        break;
       case 'teleportOut':
         // "sumiço" do animatrônico depois de atacar: estática subindo +
         // um tom grave escorregando pra baixo, cortando seco no final.
@@ -295,11 +364,17 @@ class AudioSystem {
         this.tone(o, t + 0.05, 0.18, { type: 'square', freq: 1700, vol: 0.08, attack: 0.001 });
         break;
       case 'notice': {
-        // "ele percebeu": raspão metálico + inspiração reversa + batida seca
-        this.noise(o, t, 0.9, { type: 'bandpass', freq: 400, q: 2, vol: 0.9, attack: 0.75, freqEnd: 2600 });
-        this.tone(o, t + 0.78, 0.6, { type: 'sawtooth', freq: 180, freqEnd: 90, vol: 0.35, attack: 0.003 });
-        this.tone(o, t + 0.78, 0.9, { type: 'square', freq: 1244, vol: 0.06, attack: 0.003 });
-        this.noise(o, t + 0.78, 0.18, { type: 'lowpass', freq: 200, vol: 1, attack: 0.002 });
+        // "ele percebeu": raspão metálico + inspiração reversa + um peso
+        // grave no final. A versão antiga fechava com uma batida seca e
+        // curtíssima em volume MÁXIMO (vol:1, attack quase instantâneo) —
+        // bem mais alta que qualquer outro elemento do próprio som — e
+        // ficava com cara de efeito de desenho animado ("tum"), quebrando
+        // a tensão em vez de sustentar ela (pedido: tirar esse "tum"
+        // ridículo). Trocado por um afundamento grave mais longo e com
+        // ataque suave — ainda se sente no peito, mas não soa como uma
+        // batida de caixa de som estourando.
+        this.noise(o, t, 0.42, { type: 'bandpass', freq: 1150, q: 1.8, vol: 0.22, attack: 0.16, freqEnd: 2100 });
+        this.tone(o, t + 0.12, 0.28, { type: 'sine', freq: 130, freqEnd: 92, vol: 0.11, attack: 0.08 });
         break;
       }
       case 'cymbals':
@@ -460,6 +535,52 @@ class AudioSystem {
     }
   }
 
+  // Reforço sensorial por ESTADO do animatrônico (ALERT/OBSERVE/CHASE) —
+  // chamado pelo stateSting()/chaseStep() do cliente (ver game.js). Esse
+  // método nunca tinha sido escrito de verdade: toda chamada a
+  // `audio.stateSting(...)` estourava "audio.stateSting is not a
+  // function" e, como ela acontece DENTRO do loop de buildEntities() em
+  // game.js (sem try/catch), a exceção abortava aquela chamada inteira
+  // ANTES de chegar em `S.players = players; S.anims = anims;` — o jogo
+  // ficava com a última posição desenhada com sucesso "congelada" na tela
+  // (o bicho parecia grudado no jogador, porque literalmente nada mais
+  // era redesenhado dali pra frente, já que o mesmo estado ALERT
+  // continuava "novo" pro animStateSeen — que também nunca chegava a ser
+  // atualizado, por causa do mesmo erro — e estourava de novo todo
+  // quadro seguinte). Esse é o bug real por trás do animatrônico "grudar"
+  // relatado de novo mesmo depois do fix em avoidPlayerOverlap().
+  stateSting(state, kind, { vol = 1, pan = 0 } = {}) {
+    if (!this.ready || vol <= 0.01) return;
+    const t = this.now;
+    const o = this.out(vol, pan);
+    const v = JUMPSCARE_VOICES[kind] || JUMPSCARE_VOICES.tonho;
+    switch (state) {
+      // OBSERVE: "um único toque bem curto" (ver o comentário do case
+      // 'sighting' em game.js/onFx) — o mais discreto dos três de
+      // propósito, pra manter a dúvida de "eu vi mesmo alguma coisa?".
+      case 'observe':
+        this.tone(o, t, 0.09, { type: 'sine', freq: v.base * 1.4, freqEnd: v.base * 0.9, vol: 0.5, attack: 0.01 });
+        this.noise(o, t, 0.05, { type: 'bandpass', freq: v.top * 0.3, q: 3, vol: 0.3, attack: 0.005 });
+        break;
+      // ALERT: usado tanto JUNTO do 'notice' grande (é você quem foi
+      // percebido — aqui é só um complemento, não repete a batida) quanto
+      // SOZINHO (você vê ele notar outro jogador, mais abafado e
+      // espacializado) — por isso precisa ser pequeno: um puxão curto de
+      // tensão, nunca outra batida forte competindo com a de 'notice'.
+      case 'alert':
+        this.tone(o, t, 0.16, { type: 'sawtooth', freq: v.growl * 2.2, freqEnd: v.growl * 1.1, vol: 0.4, attack: 0.004 });
+        this.noise(o, t, 0.08, { type: 'highpass', freq: 2200, vol: 0.25, attack: 0.002 });
+        break;
+      // CHASE: pulso curto casado com a cadência dos passos de
+      // perseguição (ver chaseStep() em game.js) — o volume já vem maior
+      // conforme a distância encurta, então aqui só dá o "corpo" do soco.
+      case 'chase':
+        this.tone(o, t, 0.12, { type: 'square', freq: v.harsh * 0.6, freqEnd: v.harsh * 0.3, vol: 0.5, attack: 0.002 });
+        this.noise(o, t, 0.1, { type: 'bandpass', freq: v.top * 0.4, q: 2, vol: 0.35, attack: 0.002 });
+        break;
+    }
+  }
+
   // ---------- loops contínuos ----------
   // Nomes de loop "ambiente" — o mundo ao redor, não pistas de perigo real
   // (diferente de 'chase'/'tension'/'breath'/'static', que carregam
@@ -467,7 +588,7 @@ class AudioSystem {
   // evento "silêncio" — ver duckAmbient abaixo e o case 'silencio' em
   // Match.js). Isso é o que faz a diferença entre "abafar o clima" (bom)
   // e "abafar um aviso que a pessoa precisava ouvir" (ruim).
-  static AMBIENT_LOOPS = new Set(['ambient', 'hum', 'wind', 'rain', 'generator', 'freezer']);
+  static AMBIENT_LOOPS = new Set(['ambient', 'wind', 'rain', 'generator', 'freezer', ...AREA_AMBIENCE_LOOPS]);
 
   setLoop(name, vol) {
     if (!this.ready) return;
@@ -543,10 +664,11 @@ class AudioSystem {
       noise('highpass', 1800, 0.4).connect(gain);
       noise('bandpass', 300, 0.15, 0.5).connect(gain);
     } else if (name === 'chase') {
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
-      osc('sawtooth', 82.4, 0.15).connect(lp);
-      osc('sawtooth', 87.3, 0.15).connect(lp);
-      osc('square', 164.8, 0.04, 12).connect(lp);
+      // Pressão grave e mecânica, sem acorde de sirene sobre os passos.
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 190;
+      osc('sawtooth', 38, 0.12).connect(lp);
+      osc('sine', 40, 0.14).connect(lp);
+      noise('lowpass', 120, 0.12).connect(lp);
       lp.connect(gain);
     } else if (name === 'wind') {
       noise('bandpass', 500, 0.3, 0.7).connect(gain);
@@ -557,12 +679,10 @@ class AudioSystem {
       const lfo = ctx.createOscillator(); lfo.frequency.value = 7;
       const lg = ctx.createGain(); lg.gain.value = 0.4;
       lfo.connect(lg); lg.connect(trem.gain); lfo.start(); nodes.push(lfo);
-      osc('sawtooth', 739.99, 0.05).connect(lp);
-      osc('sawtooth', 783.99, 0.05, 8).connect(lp);
-      osc('sawtooth', 1046.5, 0.035, -14).connect(lp);
-      osc('sine', 46.25, 0.5).connect(trem);
+      noise('bandpass', 340, 0.08, 0.6).connect(lp);
+      osc('sine', 46.25, 0.2).connect(trem);
       lp.connect(trem);
-      noise('highpass', 6000, 0.05).connect(trem);
+      noise('lowpass', 700, 0.025).connect(trem);
       trem.connect(gain);
     } else if (name === 'rain') {
       noise('highpass', 2500, 0.25, 0.5).connect(gain);
@@ -638,16 +758,20 @@ class AudioSystem {
     const t = this.now;
     const intensity = Math.max(fear / 100, inChase ? 1 : 0);
     if (intensity > 0.35 && t >= this.nextBeat) {
+      if (!this.sampleBeat?.(intensity)) {
       const o = this.out(0.35 + intensity * 0.5, 0, this.musicBus);
       this.tone(o, t, 0.12, { freq: 60, freqEnd: 40, vol: 0.9 });
       this.tone(o, t + 0.16, 0.12, { freq: 55, freqEnd: 38, vol: 0.6 });
+      }
       this.nextBeat = t + (1.1 - intensity * 0.6);
     }
     if (t >= this.nextCreak) {
       this.nextCreak = t + 8 + Math.random() * 16;
+      if (this.sampleHouse?.()) { /* rangido em amostra */ } else {
       const o = this.out(0.15 + Math.random() * 0.2, Math.random() * 2 - 1, this.musicBus);
       if (Math.random() < 0.5) this.tone(o, t, 1.3, { type: 'sawtooth', freq: 300 + Math.random() * 200, freqEnd: 200, vol: 0.05 });
       else this.noise(o, t, 1.5, { type: 'bandpass', freq: 200 + Math.random() * 400, q: 8, vol: 0.3, attack: 0.4 });
+      }
     }
     // só roda o ticker de um loop de ambiente se ele já foi criado (ver
     // createLoop) — senão é trabalho à toa pra um loop que está mudo/nem
@@ -661,3 +785,7 @@ class AudioSystem {
 }
 
 export const audio = new AudioSystem();
+// Camada Remaster: reverb, leito de tensão, sons distantes, novos efeitos, camadas de susto e música de menu.
+installRemaster(audio, AudioSystem);
+// Camada de amostras de terror (arquivos .ogg em audio/horror/), com o sintetizador como reserva.
+installSamples(audio, AudioSystem);
