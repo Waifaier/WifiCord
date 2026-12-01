@@ -4,7 +4,7 @@
 // Dados e regras puras (sem desenho). Servidor e navegador chamam installExpansion(W) com o módulo
 // shared/world.mjs que já carregaram — este arquivo não importa nada para não criar uma segunda cópia do mundo.
 
-import { WEAPONS, POWERS, weaponItem, weaponOfItem, installWeapons, KIND_NAME, TIER_COL } from './weapons-x.mjs?v=20261201-mares8';
+import { WEAPONS, POWERS, weaponItem, weaponOfItem, installWeapons, KIND_NAME, TIER_COL } from './weapons-x.mjs?v=20261201-mobile9';
 export { WEAPONS, POWERS, weaponItem, weaponOfItem, KIND_NAME, TIER_COL };
 let W = null; // módulo do mundo (preenchido na instalação)
 

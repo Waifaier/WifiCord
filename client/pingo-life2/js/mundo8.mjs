@@ -1,6 +1,6 @@
 // Mundo do Pingo · lote 8: o arsenal no navegador. Golpes de curta distância (arco), estocadas de média distância,
 // projéteis de longa distância e oito poderes com animação própria (tecla I). O servidor confere arma, recarga e dano.
-import { WEAPONS, POWERS, weaponItem, KIND_NAME, TIER_COL } from '../shared/world-x.mjs?v=20261201-mares8';
+import { WEAPONS, POWERS, weaponItem, KIND_NAME, TIER_COL } from '../shared/world-x.mjs?v=20261201-mobile9';
 
 const TAU = Math.PI * 2;
 export function createArms(env) {

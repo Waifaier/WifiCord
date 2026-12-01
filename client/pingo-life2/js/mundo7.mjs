@@ -1,12 +1,12 @@
 // Mundo do Pingo · lote 7 no navegador: passagens (cavernas e interiores), portais, bancada portátil,
 // mapa das camadas, luz das cavernas (shader WebGL com plano B em 2D), partículas e sons de cada bioma
 // e os ataques especiais dos chefões. O servidor confere tudo; aqui só se desenha e se pede.
-import { BOSSES_X, PORTAL, NEW_ANI, ROOM, roomOrigin } from '../shared/world-x.mjs?v=20261201-mares8';
-import { drawPortal, glowsOf } from './world-art-x.mjs?v=20261201-mares8';
-import { buildTall } from './world-art.mjs?v=20261201-mares8';
-import { aliasArt } from './animal-art.mjs?v=20261201-mares8';
+import { BOSSES_X, PORTAL, NEW_ANI, ROOM, roomOrigin } from '../shared/world-x.mjs?v=20261201-mobile9';
+import { drawPortal, glowsOf } from './world-art-x.mjs?v=20261201-mobile9';
+import { buildTall } from './world-art.mjs?v=20261201-mobile9';
+import { aliasArt } from './animal-art.mjs?v=20261201-mobile9';
 import { drawText, drawTextCentered, textWidth } from './pixel.mjs?v=20261118-pixel1';
-import { createArms } from './mundo8.mjs?v=20261201-mares8';
+import { createArms } from './mundo8.mjs?v=20261201-mobile9';
 import { audio, isMuted } from './sfx.mjs?v=20261116-life2f';
 
 for (const a of NEW_ANI) aliasArt(a.id, a.base, { col: a.col, acc: a.acc, sc: a.sc });
@@ -76,6 +76,14 @@ export function createX7(env) {
   const bossHp = new Map(), bossAtk = new Map(), tele = [], bolts = [], introSeen = new Set(); let intro = null, victory = null, flashC = null, flashT = 0;
   env.flash = col => { flashC = col; flashT = performance.now() / 1000; };
   const A = createArms(env);
+  // celular/tablet: layout próprio (menu recolhível, barra enxuta, botão de poder, minimapa abre o mapa)
+  if (matchMedia('(pointer: coarse), (hover: none)').matches) {
+    const root = env.root; root.classList.add('w-mob');
+    const side = root.querySelector('.w-side');
+    if (side) { const t = document.createElement('button'); t.className = 'w-btn ico w-mtoggle'; t.setAttribute('aria-label', 'Menu'); t.innerHTML = '<svg viewBox="0 0 8 8" class="w-ic" shape-rendering="crispEdges" aria-hidden="true"><path fill="#fff" d="M1 1h6v1H1zM1 3.5h6v1H1zM1 6h6v1H1z"/></svg>'; t.onclick = e => { e.stopPropagation(); side.classList.toggle('open'); }; side.prepend(t); side.addEventListener('click', e => { if (e.target.closest('.w-btn') && !e.target.closest('.w-mtoggle')) side.classList.remove('open'); }); }
+    const btns = root.querySelector('.w-btns'); if (btns) { const pw = document.createElement('button'); pw.className = 'pad-b w-pwbtn'; pw.setAttribute('aria-label', 'Poder da arma'); pw.textContent = '✦'; pw.addEventListener('pointerdown', e => { e.preventDefault(); A.power(); }); btns.insertBefore(pw, btns.lastElementChild); }
+    const mini = root.querySelector('.w-mini'); if (mini) { mini.style.pointerEvents = 'auto'; mini.addEventListener('click', () => root.querySelector('[data-act="map"]')?.click()); }
+  }
   { const side = env.root.querySelector('.w-side'); if (side) { const b = document.createElement('button'); b.className = 'w-btn ico'; b.title = 'Arsenal (armas)'; b.setAttribute('aria-label', 'Arsenal'); b.innerHTML = '<svg viewBox="0 0 8 8" class="w-ic" shape-rendering="crispEdges" aria-hidden="true"><path fill="#ffd34d" d="M6 0h2v2H7v1H6v1H5v1H4v1H3V5h1V4h1V3h1V2h1z"/><path fill="#c8ccd8" d="M1 5h1v1h1v1H2v1H1V7H0V6h1z"/></svg>'; b.onclick = () => A.open(); side.prepend(b); } } // telegrafias: { x, y, r, t0, dur, kind, a, st, def, hit }
   const parts = []; let light = null, light2d = null, lightFail = false, litN = -1, litProps = [], fxQ = 1, lightImg = null, lightFrame = 0, mask = null;
 

@@ -352,3 +352,53 @@
 .world .w-wcard.t5::after { content: 'LENDÁRIA'; position: absolute; top: 6px; right: 6px; font: 700 9px 'PixelPingo', sans-serif; color: #171433; background: #ffd34d; padding: 1px 4px; }
 .world .w-wcard.t4::after { content: 'ÉPICA'; position: absolute; top: 6px; right: 6px; font: 700 9px 'PixelPingo', sans-serif; color: #171433; background: #c78bff; padding: 1px 4px; }
 .world .w-wcard img { width: 28px; height: 28px; }
+
+/* ═════════ lote 9: versão para celular (toque) ═════════ */
+.world.w-mob { touch-action: none; -webkit-user-select: none; user-select: none; }
+.world.w-mob .x6-hud, .world.w-mob .x6-wish, .world.w-mob [data-act="emotes"] { display: none !important; }
+.world.w-mob .w-top { left: max(6px, env(safe-area-inset-left)); top: max(6px, env(safe-area-inset-top)); gap: 6px !important; }
+.world.w-mob .w-top .w-btn.ico { width: 34px; height: 34px; min-height: 34px; }
+.world.w-mob .w-stats { transform: scale(.8); transform-origin: left top; }
+.world.w-mob .w-mini { width: 84px !important; height: 63px !important; top: max(8px, env(safe-area-inset-top)) !important; right: max(8px, env(safe-area-inset-right)) !important; }
+/* menu lateral recolhido: só o botão ☰; aberto vira uma grade no meio da tela */
+.world.w-mob .w-side { top: calc(max(8px, env(safe-area-inset-top)) + 74px) !important; right: max(8px, env(safe-area-inset-right)) !important; gap: 6px; }
+.world.w-mob .w-side:not(.open) > :not(.w-mtoggle) { display: none !important; }
+.world.w-mob .w-side .w-btn.ico { width: 40px; height: 40px; min-height: 40px; }
+.world.w-mob .w-side.open { position: fixed !important; inset: auto 50% 50% auto !important; transform: translate(50%, 50%); display: grid !important; grid-template-columns: repeat(4, 58px); gap: 10px; padding: 14px; background: #1d2150; box-shadow: 0 0 0 3px #171433, 0 0 0 9999px rgba(5,7,22,.55); z-index: 8; }
+.world.w-mob .w-side.open .w-btn.ico { width: 58px; height: 58px; }
+.world.w-mob .w-side.open .w-mtoggle { grid-column: 4; grid-row: 1; }
+/* barra de itens: só os 6 primeiros espaços, menor */
+.world.w-mob .w-hot > :nth-child(n+7) { display: none !important; }
+.world.w-mob .w-hot > * { width: 40px !important; height: 40px !important; min-width: 0 !important; }
+.world.w-mob .w-hot { padding: 4px !important; gap: 3px !important; }
+/* controles */
+.world.w-mob .w-touch { padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); align-items: flex-end; }
+.world.w-mob .w-stick { width: 118px; height: 118px; }
+.world.w-mob .w-btns { display: grid; grid-template-columns: 54px 76px; grid-template-rows: 54px 54px; gap: 10px; align-items: end; }
+.world.w-mob .w-btns .pad-b { width: 54px; height: 54px; font-size: 22px; }
+.world.w-mob .w-btns .pad-b.big { width: 76px; height: 76px; grid-row: 1 / 3; grid-column: 2; align-self: center; font-size: 30px; }
+.world.w-mob .w-btns .w-pwbtn { color: #ffd34d; }
+.world.w-mob .w-vehbtn { top: calc(max(6px, env(safe-area-inset-top)) + 48px); bottom: auto !important; left: max(8px, env(safe-area-inset-left)); padding: 5px 9px !important; font-size: 11px !important; min-height: 0; }
+.world.w-mob .w-toast { top: calc(max(6px, env(safe-area-inset-top)) + 50px) !important; bottom: auto !important; font-size: 12.5px; max-width: 70%; padding: 6px 10px !important; }
+.world.w-mob .w-banner { top: calc(max(6px, env(safe-area-inset-top)) + 84px) !important; min-width: 0; padding: 5px 12px; }
+.world.w-mob .w-banner b { font-size: 17px; } .world.w-mob .w-banner span { display: none; }
+.world.w-mob .w-prompt { font-size: 13px; padding: 7px 14px !important; max-width: 70vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* retrato: barra de itens acima dos controles, ação acima da barra */
+@media (orientation: portrait) {
+  .world.w-mob .w-hot { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 140px) !important; }
+  .world.w-mob .w-prompt { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 196px) !important; }
+}
+/* paisagem: barra entre o controle e os botões; ação logo acima */
+@media (orientation: landscape) {
+  .world.w-mob .w-hot { bottom: max(10px, env(safe-area-inset-bottom)) !important; }
+  .world.w-mob .w-hot > * { width: 36px !important; height: 36px !important; }
+  .world.w-mob .w-prompt { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 54px) !important; }
+  .world.w-mob .w-stick { width: 104px; height: 104px; }
+}
+/* janelas ocupam a tela toda no celular */
+.world.w-mob .w-modal { padding: max(6px, env(safe-area-inset-top)) 6px 6px; }
+.world.w-mob .w-card, .world.w-mob .w-card:has(.w-bigmap), .world.w-mob .w-card:has(.w-arsenal) { width: 100% !important; max-height: 100% !important; padding: 12px !important; }
+.world.w-mob .w-card .btn { min-height: 42px; }
+.world.w-mob .w-wgrid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+.world.w-mob .w-maplegend { font-size: 12px; }
+.world.w-mob .w-side::before, .world.w-mob .w-side::after { display: none !important; } .world.w-mob .w-side.open { overflow: visible; }

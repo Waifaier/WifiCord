@@ -1,27 +1,27 @@
 // Mundo do Pingo (lado de fora da Casa Pingo): mapa online em pixel art, leve para aparelho fraco.
 // O desenho é feito numa tela pequena (uns 20×13 quadradinhos) e esticada sem suavizar; o chão são
 // imagens prontas em cache. O servidor confere cada passo, cada coleta e cada recompensa.
-import { skillOfNode, buildWorld, makeCollider, TS, MW, MH, SPEED, NODE, ITEMS, NPCS, PLOTS, houseBody, doorStand, REACH, LEVELS, LEVEL_NAME, PAL, ROOF_STYLES, FENCES, DECOS, DEFAULT_FACADE, cleanFacade, orderFor, dayIndex, CHESTS, T, REGIONS, RW, RH, NREG, NRY, LV_MAX, regionIdx, PRICE, FOODS, TOOLS, TIER_NAME, SKILLS, skillLevel, NEED_RATE, BUFFS, RECIPES, SHOPS, shopPrice, MONEY, STARTER_TOOLS, FISH, FISH_LIST, fishInit, fishStep, BOTTLE, QUEST_POOL, LAKE, lakeCell, lakeNow, lakeName, weatherAt, WEATHER, SEASON, seasonOf, SEASON_FISH, WEATHER_NOTE } from '../shared/world.mjs?v=20261201-mares8';
-import { BEDS, CROPS, FARM, farmInfo, EGG, PETS, COSM, ATTRS, PET_SLOTS, PET_VAR, PET_FUSE, PET_BONUS, PET_INFO, petBonuses, petKey, parsePetKey, TRADE, npcAt, npcHour, ANI, ANI_SPAWNS, ANI_ACT, aniPos, aniAwake, SHOPS as SHOP_DEFS, careerOf, COMBAT, FOE, WEAPON, healOf, HITS, toolForNode } from '../shared/world.mjs?v=20261201-mares8';
-import { drawAnimal, drawReact, drawPetBody } from './animal-art.mjs?v=20261201-mares8';
-import { chunk, drawNode, drawChest, drawFlag, drawNpc, houseSprite, houseFx, buildTall, tallInView, waterFx, setChunkLimit } from './world-art.mjs?v=20261201-mares8';
+import { skillOfNode, buildWorld, makeCollider, TS, MW, MH, SPEED, NODE, ITEMS, NPCS, PLOTS, houseBody, doorStand, REACH, LEVELS, LEVEL_NAME, PAL, ROOF_STYLES, FENCES, DECOS, DEFAULT_FACADE, cleanFacade, orderFor, dayIndex, CHESTS, T, REGIONS, RW, RH, NREG, NRY, LV_MAX, regionIdx, PRICE, FOODS, TOOLS, TIER_NAME, SKILLS, skillLevel, NEED_RATE, BUFFS, RECIPES, SHOPS, shopPrice, MONEY, STARTER_TOOLS, FISH, FISH_LIST, fishInit, fishStep, BOTTLE, QUEST_POOL, LAKE, lakeCell, lakeNow, lakeName, weatherAt, WEATHER, SEASON, seasonOf, SEASON_FISH, WEATHER_NOTE } from '../shared/world.mjs?v=20261201-mobile9';
+import { BEDS, CROPS, FARM, farmInfo, EGG, PETS, COSM, ATTRS, PET_SLOTS, PET_VAR, PET_FUSE, PET_BONUS, PET_INFO, petBonuses, petKey, parsePetKey, TRADE, npcAt, npcHour, ANI, ANI_SPAWNS, ANI_ACT, aniPos, aniAwake, SHOPS as SHOP_DEFS, careerOf, COMBAT, FOE, WEAPON, healOf, HITS, toolForNode } from '../shared/world.mjs?v=20261201-mobile9';
+import { drawAnimal, drawReact, drawPetBody } from './animal-art.mjs?v=20261201-mobile9';
+import { chunk, drawNode, drawChest, drawFlag, drawNpc, houseSprite, houseFx, buildTall, tallInView, waterFx, setChunkLimit } from './world-art.mjs?v=20261201-mobile9';
 import { drawPixelPingo } from './pingo-pixel.mjs?v=20261118-pixel1';
 import { drawText, drawTextCentered, textWidth, lighten } from './pixel.mjs?v=20261118-pixel1';
 import { lookFromRoom } from './play.mjs?v=20261116-life2j';
 import { timeInfo } from './art.mjs?v=20261116-life2j';
 import { sfx } from './sfx.mjs?v=20261116-life2f';
-import { createExtras, DIARY_ICON } from './mundo6.mjs?v=20261201-mares8';
+import { createExtras, DIARY_ICON } from './mundo6.mjs?v=20261201-mobile9';
 import { createAdmFx } from './admfx.mjs?v=20261125-adm';
-import { itemIcon, toolIcon, eggIcon, cosIcon, attrIcon, petIcon, prizeIcon, miscIcon, img as iconImg, itemImg } from './world-icons.mjs?v=20261201-mares8';
+import { itemIcon, toolIcon, eggIcon, cosIcon, attrIcon, petIcon, prizeIcon, miscIcon, img as iconImg, itemImg } from './world-icons.mjs?v=20261201-mobile9';
 import { Perf, openMenu } from './perf.mjs?v=20261119-perf1';
-import * as WM from '../shared/world.mjs?v=20261201-mares8';
-import { installCity, EGG_FX } from '../shared/city.mjs?v=20261201-mares8';
-import { startEggFx } from './egg-fx.mjs?v=20261201-mares8';
-import { createCity } from './city.mjs?v=20261201-mares8';
-import * as CMOD from '../shared/city.mjs?v=20261201-mares8';
-import { installExpansion, FOE_SPD as FOE_SPD_X } from '../shared/world-x.mjs?v=20261201-mares8';
-import { MINI_X } from './world-art-x.mjs?v=20261201-mares8';
-import { createX7 } from './mundo7.mjs?v=20261201-mares8';
+import * as WM from '../shared/world.mjs?v=20261201-mobile9';
+import { installCity, EGG_FX } from '../shared/city.mjs?v=20261201-mobile9';
+import { startEggFx } from './egg-fx.mjs?v=20261201-mobile9';
+import { createCity } from './city.mjs?v=20261201-mobile9';
+import * as CMOD from '../shared/city.mjs?v=20261201-mobile9';
+import { installExpansion, FOE_SPD as FOE_SPD_X } from '../shared/world-x.mjs?v=20261201-mobile9';
+import { MINI_X } from './world-art-x.mjs?v=20261201-mobile9';
+import { createX7 } from './mundo7.mjs?v=20261201-mobile9';
 
 installCity(WM); // Cidade Aurora: novos itens, ovos, decorações e receitas entram nas tabelas do mundo
 installExpansion(WM, CMOD); // lote 7: mar, ilhas, cavernas, interiores, barcos, portais, chefões
@@ -54,7 +54,7 @@ const PXI = {
 };
 const pxIcon = (name, col = '#ffffff') => `<svg class="w-ic" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true">${PXI[name].map((r, y) => [...r].map((ch, x) => ch === '#' ? `<rect x="${x}" y="${y}" width="1" height="1" fill="${col}"/>` : '').join('')).join('')}</svg>`;
 let cssLoaded = false;
-function loadCss() { if (cssLoaded) return; cssLoaded = true; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../world.css?v=20261201-mares8', import.meta.url).href; document.head.append(l); }
+function loadCss() { if (cssLoaded) return; cssLoaded = true; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../world.css?v=20261201-mobile9', import.meta.url).href; document.head.append(l); }
 async function wapi(method, path, body) {
   let r;
   try { r = await fetch('/api/pingo-life/world' + path, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined }); }

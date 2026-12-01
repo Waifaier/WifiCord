@@ -1,8 +1,8 @@
 // Mundo do Pingo — Cidade Aurora no navegador: prédios, gente, empregos (minijogos), terrenos, veículos e carrinho de venda.
 // O servidor decide tudo; aqui só se desenha e se conversa com ele. Recebe do world.mjs as ferramentas de que precisa (H).
-import { JOB_NEED, BUILDINGS, BOSSES, PEDS, pedPos, LOTS, LOT, LOT_CROPS, FARM_NAMES, JOBS, jobOf, buildingOf, VEH, vehItem, payOf, lotSlot } from '../shared/city.mjs?v=20261201-mares8';
-import { buildingSprite, lightWindows, drawLotGround, drawCrop, drawVehicle, drawPool, inPool, drawSwim, spr } from './city-art.mjs?v=20261201-mares8';
-import { drawBoat } from './world-art-x.mjs?v=20261201-mares8';
+import { JOB_NEED, BUILDINGS, BOSSES, PEDS, pedPos, LOTS, LOT, LOT_CROPS, FARM_NAMES, JOBS, jobOf, buildingOf, VEH, vehItem, payOf, lotSlot } from '../shared/city.mjs?v=20261201-mobile9';
+import { buildingSprite, lightWindows, drawLotGround, drawCrop, drawVehicle, drawPool, inPool, drawSwim, spr } from './city-art.mjs?v=20261201-mobile9';
+import { drawBoat } from './world-art-x.mjs?v=20261201-mobile9';
 import { drawPixelPingo } from './pingo-pixel.mjs?v=20261118-pixel1';
 import { drawText, drawTextCentered } from './pixel.mjs?v=20261118-pixel1';
 
