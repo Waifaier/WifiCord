@@ -6,7 +6,7 @@ import { icon } from './icons.mjs?v=20261116-life2f';
 import { sfx, setMuted, isMuted } from './sfx.mjs?v=20261116-life2f';
 import { playGame } from './games.mjs?v=20261116-life2j';
 import { playGarden, playVolley, playCoop } from './play.mjs?v=20261116-life2j';
-import { openHouse } from './house.mjs?v=20261201-mares7c';
+import { openHouse } from './house.mjs?v=20261201-mares7d';
 import { drawFood, drawPingo, drawWall, FURNITURE } from './art.mjs?v=20261116-life2j';
 import { music, MODE_LABEL } from './music.mjs?v=20261116-life2f';
 import { runDuct, brokenClick, feast, titanStage } from './titan.mjs?v=20261116-life2f';
@@ -541,7 +541,7 @@ async function startHouse(start) {
     let go = start || { mode: 'house' };
     for (let n = 0; n < 40 && go; n++) {
       if (go.mode === 'house') { const r = await openHouse($('#game-host'), S.home, { world: true, visit: go.visit || 0 }); go = r?.toWorld ? { mode: 'world' } : null; }
-      else { const { openWorld } = await import('./world.mjs?v=20261201-mares7c'); const r = await openWorld($('#game-host'), S.home, {}); go = r?.goto ? { mode: 'house', visit: r.goto.visit ? r.goto.house : 0 } : null; }
+      else { const { openWorld } = await import('./world.mjs?v=20261201-mares7d'); const r = await openWorld($('#game-host'), S.home, {}); go = r?.goto ? { mode: 'house', visit: r.goto.visit ? r.goto.house : 0 } : null; }
     }
   } catch (err) { toast(esc(err.message || 'Algo deu errado.'), 'bad'); }
   S.busy = false; syncMusic(); renderPanel(); renderTabs();

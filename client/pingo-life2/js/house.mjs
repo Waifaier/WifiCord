@@ -37,7 +37,7 @@ const LAMP_RGB = { 'luz-abajur': '255,196,107', 'luz-lava': '255,111,208', 'luz-
 let cssLoaded = false;
 function loadCss() {
   if (cssLoaded) return; cssLoaded = true;
-  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../house.css?v=20261201-mares7c', import.meta.url).href; document.head.append(l);
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('../house.css?v=20261201-mares7d', import.meta.url).href; document.head.append(l);
 }
 async function hapi(method, path, body) {
   let r;

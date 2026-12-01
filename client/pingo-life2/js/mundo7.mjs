@@ -1,10 +1,10 @@
 // Mundo do Pingo · lote 7 no navegador: passagens (cavernas e interiores), portais, bancada portátil,
 // mapa das camadas, luz das cavernas (shader WebGL com plano B em 2D), partículas e sons de cada bioma
 // e os ataques especiais dos chefões. O servidor confere tudo; aqui só se desenha e se pede.
-import { BOSSES_X, PORTAL, NEW_ANI, ROOM, roomOrigin } from '../shared/world-x.mjs?v=20261201-mares7c';
-import { drawPortal, glowsOf } from './world-art-x.mjs?v=20261201-mares7c';
-import { buildTall } from './world-art.mjs?v=20261201-mares7c';
-import { aliasArt } from './animal-art.mjs?v=20261201-mares7c';
+import { BOSSES_X, PORTAL, NEW_ANI, ROOM, roomOrigin } from '../shared/world-x.mjs?v=20261201-mares7d';
+import { drawPortal, glowsOf } from './world-art-x.mjs?v=20261201-mares7d';
+import { buildTall } from './world-art.mjs?v=20261201-mares7d';
+import { aliasArt } from './animal-art.mjs?v=20261201-mares7d';
 import { drawText, drawTextCentered, textWidth } from './pixel.mjs?v=20261118-pixel1';
 import { audio, isMuted } from './sfx.mjs?v=20261116-life2f';
 
@@ -73,7 +73,7 @@ export function createX7(env) {
   let warps = [], wpN = -1; const balcoes = () => world.props.filter(p => p.k === 'movel' && p.m === 'balcao');
   let balc = null; // lista de balcões (cresce quando a região dos interiores é montada)
   const bossHp = new Map(), bossAtk = new Map(), tele = []; // telegrafias: { x, y, r, t0, dur, kind, a, st, def, hit }
-  const parts = []; let light = null, light2d = null, lightFail = false, litN = -1, litProps = [], fxQ = 1, lightImg = null, lightFrame = 0;
+  const parts = []; let light = null, light2d = null, lightFail = false, litN = -1, litProps = [], fxQ = 1, lightImg = null, lightFrame = 0, mask = null;
 
   /* ── socket ── */
   function bind(socket) {
@@ -148,7 +148,7 @@ export function createX7(env) {
     const cave = tab ? tab === 'cave' : layer === 'cave', cols = cave ? 5 : 7, rows = cave ? 3 : 5, y0 = cave ? 6 : 0, RW = WM.RW, RH = WM.RH;
     const nSeen = [...seen].filter(i => WM.REGIONS[i]?.layer !== 'room' && (WM.REGIONS[i]?.layer === 'cave') === cave).length, nAll = WM.REGIONS.filter((r, i) => r.layer !== 'room' && (r.layer === 'cave') === cave && WM.REGIONS.findIndex(q => q.name === r.name) === i).length;
     modalOpen(`<div class="w-bigmap"><div class="w-maphead"><h3>${cave ? 'Cavernas' : 'Mapa do mundo'}</h3><div class="w-maptabs"><button class="btn ${cave ? '' : 'primary'}" data-maptab="surf">Superfície</button><button class="btn ${cave ? 'primary' : ''}" data-maptab="cave">Cavernas</button></div><span class="w-mapcount">${nSeen} de ${nAll} descobertas</span></div>
-      <div class="w-mapframe"><canvas data-wmap width="${RW * cols}" height="${RH * rows}"></canvas></div>
+      <div class="w-mapframe"><div class="w-mapinner"><canvas data-wmap width="${RW * cols}" height="${RH * rows}"></canvas><div class="w-mapnames" data-mapnames></div></div></div>
       <div class="w-maplegend"><span><i style="background:#ff2d6f"></i>Você</span><span><i style="background:#ffe36e"></i>Sua casa</span><span><i style="background:#c78bff"></i>Portais</span><span><i style="background:#ffd34d;border-radius:50%"></i>Baús</span><span><i style="background:#ff4a5a"></i>Chefões</span>${cave ? '' : '<span><i style="background:#1f5fa8"></i>Mar fundo: barco de alto-mar</span>'}</div></div>`, 'map');
     env.root.querySelectorAll('[data-maptab]').forEach(b => b.onclick = () => openMap(seen, cur, regMini, b.dataset.maptab));
     const cv = env.root.querySelector('[data-wmap]'), c = cv.getContext('2d'); c.imageSmoothingEnabled = false; c.fillStyle = '#0b0e2e'; c.fillRect(0, 0, cv.width, cv.height);
@@ -166,8 +166,10 @@ export function createX7(env) {
     for (const p of portalList()) dot(Math.floor(p.x / TS), Math.floor(p.y / TS), '#c78bff', 3);
     const home = env.myHome?.(); if (home) dot(home.x, home.y, '#ffe36e', 4);
     // nomes das regiões descobertas, com contorno escuro
-    c.textAlign = 'center'; c.font = 'bold 13px PixelPingo, monospace';
-    for (const [i, ox, oy] of regs) { const n = WM.REGIONS[i].name; if (regs.some(([k, x2, y2]) => k !== i && WM.REGIONS[k].name === n && (y2 < oy || (y2 === oy && x2 < ox)))) continue; const tx = ox + RW / 2, ty = oy + 16; c.lineWidth = 4; c.strokeStyle = '#0b0e2e'; c.strokeText(n, tx, ty); c.fillStyle = i === cur ? '#ffe36e' : '#ffffff'; c.fillText(n, tx, ty); }
+    // nomes em HTML por cima do mapa: texto nítido em qualquer tamanho de tela
+    const W0 = cols * RW, H0 = rows * RH, names = [];
+    for (const [i, ox, oy] of regs) { const n = WM.REGIONS[i].name; if (regs.some(([k, x2, y2]) => k !== i && WM.REGIONS[k].name === n && (y2 < oy || (y2 === oy && x2 < ox)))) continue; names.push(`<span class="${i === cur ? 'cur' : ''}" style="left:${(ox + RW / 2) / W0 * 100}%;top:${(oy + 6) / H0 * 100}%">${esc(n)}</span>`); }
+    env.root.querySelector('[data-mapnames]').innerHTML = names.join('');
     // você
     const px = Math.floor(P.x / TS), py = Math.floor(P.y / TS) - y0 * RH;
     if (py >= 0 && py < rows * RH) { c.fillStyle = '#0b0e2e'; c.fillRect(px - 6, py - 6, 13, 13); c.fillStyle = '#ffffff'; c.fillRect(px - 5, py - 5, 11, 11); c.fillStyle = '#ff2d6f'; c.fillRect(px - 3, py - 3, 7, 7); }
@@ -234,11 +236,15 @@ export function createX7(env) {
     if (layer === 'cave') {
       const [ac, fogK] = CAVE_AMB[theme] || CAVE_AMB.stone, amb = hex3(ac), Ls = lightsNow(camX, camY, VW, VH, now);
       // aparelho fraco: luz em meia resolução, recalculada um quadro sim, um não, e sem o brilho extra
-      const weak = fx < .7, again = !weak || !lightImg || (++lightFrame & 1) === 0;
-      if (again) { lightImg = null; const lw = weak ? VW >> 1 : VW, lh = weak ? VH >> 1 : VH, Lq = weak ? Ls.map(l => ({ ...l, x: l.x / 2, y: l.y / 2, r: l.r / 2 })) : Ls;
+      const weak = fx < .7, again = weak ? (!mask || (++lightFrame & 1) === 0) : true;
+      if (again && !weak) { lightImg = null; const lw = weak ? VW >> 1 : VW, lh = weak ? VH >> 1 : VH, Lq = weak ? Ls.map(l => ({ ...l, x: l.x / 2, y: l.y / 2, r: l.r / 2 })) : Ls;
         if (!lightFail) { if (!light) { light = makeGL(lw, lh); if (!light) lightFail = true; } if (light) { light.resize(lw, lh); lightImg = light.render(Lq, amb, fogK, camX, camY, now); } }
         if (!lightImg) { light2d ||= make2D(); lightImg = light2d.render(Ls, amb, fogK, camX, camY, now, VW, VH); } }
-      ctx.save(); ctx.imageSmoothingEnabled = false; ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(lightImg, 0, 0, VW, VH); if (!weak) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .12; ctx.drawImage(lightImg, 0, 0, VW, VH); } ctx.restore();
+      if (weak) { // aparelho fraco: máscara de escuro simples (sem mistura "multiplicar", que é cara sem placa de vídeo)
+        if (again) { mask ||= document.createElement('canvas'); const mw = VW >> 2, mh = VH >> 2; if (mask.width !== mw || mask.height !== mh) { mask.width = mw; mask.height = mh; } const m = mask.getContext('2d'); m.globalCompositeOperation = 'source-over'; m.clearRect(0, 0, mw, mh); m.fillStyle = `rgba(${amb.map(v => Math.round(v * 60)).join(',')},.9)`; m.fillRect(0, 0, mw, mh); m.globalCompositeOperation = 'destination-out'; for (const l of Ls.slice(0, 12)) { const g = m.createRadialGradient(l.x / 4, l.y / 4, 0, l.x / 4, l.y / 4, l.r / 4); g.addColorStop(0, `rgba(0,0,0,${Math.min(1, l.k)})`); g.addColorStop(1, 'rgba(0,0,0,0)'); m.fillStyle = g; m.fillRect(l.x / 4 - l.r / 4, l.y / 4 - l.r / 4, l.r / 2, l.r / 2); } }
+        ctx.drawImage(mask, 0, 0, VW, VH);
+      } else {
+      ctx.save(); ctx.imageSmoothingEnabled = false; ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(lightImg, 0, 0, VW, VH); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = .12; ctx.drawImage(lightImg, 0, 0, VW, VH); ctx.restore(); }
     }
     if (layer === 'room') { // só a sala em que você está aparece; o resto (outras salas) fica no escuro
       const tx = Math.floor(P.x / TS), ty = Math.floor(P.y / TS), i = Math.floor((tx - 1) / ROOM.w) + Math.floor((ty - 9 * 96 - 1) / ROOM.h) * 5, o = roomOrigin(Math.max(0, i));
@@ -253,7 +259,7 @@ export function createX7(env) {
   }
   function ambient(ctx, now, VW, VH, night) {
     const kind = AMB[curReg] || ''; if (!kind || kind === 'room' || fxQ <= 0) { drawParts(ctx, now); return; }
-    const max = Math.round((kind === 'cave' ? 26 : kind === 'gulls' ? 4 : 34) * (fxQ >= .9 ? 1 : fxQ >= .6 ? .6 : .3));
+    const max = fxQ < .6 ? 0 : Math.round((kind === 'cave' ? 26 : kind === 'gulls' ? 4 : 34) * (fxQ >= .9 ? 1 : .5)); // perfis Baixa e Mínima: sem partículas
     let live = 0; for (const p of parts) if (!p.scr) live++;
     for (; live < max; live++) {
       const p = { x: Math.random() * VW, y: Math.random() * VH, t: 0, life: 4 + Math.random() * 5, s: 1, ph: Math.random() * 6 };
@@ -287,7 +293,7 @@ export function createX7(env) {
   /* ── som de ambiente (ondas, vento, gotas de caverna, selva, lava), bem baixinho ── */
   let snd = null, sndKind = '';
   function ambSwitch(kind) {
-    const map = { spray: 'waves', gulls: 'waves', mist: 'wind', dust: 'wind', cave: 'cave', embers: 'lava', leaves: 'jungle', spores: 'magic', petals: 'wind', stars: 'magic' }, k = map[kind] || '';
+    const map = { spray: 'waves', gulls: 'waves', mist: 'wind', dust: 'wind', cave: 'cave', embers: 'lava', leaves: 'jungle', spores: 'magic', petals: 'wind', stars: 'magic' }, k = fxQ < .6 ? '' : map[kind] || ''; // aparelho fraco: sem som de ambiente
     if (k === sndKind) return; sndKind = k; try { snd?.stop(); } catch { /* já parou */ } snd = null; if (!k || isMuted()) return;
     const A = audio(); if (!A) return; const { ctx: ac, master } = A, out = ac.createGain(); out.gain.value = 0; out.connect(master); out.gain.linearRampToValueAtTime(k === 'cave' ? .05 : .035, ac.currentTime + 2);
     const len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0); let last = 0; for (let i = 0; i < len; i++) { last = (last + .02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }

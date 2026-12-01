@@ -321,3 +321,9 @@
 .world .w-maplegend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-family: 'PixelPingo', sans-serif; font-size: 14px; color: #c9cdf5; }
 .world .w-maplegend i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 2px #0b0e2e; }
 @media (max-width: 700px) { .world .w-card:has(.w-bigmap) { width: 100%; } .world .w-maphead h3 { font-size: 19px; } }
+.world .w-mapinner { position: relative; }
+.world .w-mapnames { position: absolute; inset: 0; pointer-events: none; }
+.world .w-mapnames span { position: absolute; transform: translateX(-50%); white-space: nowrap; font-family: 'PixelPingo', sans-serif; font-weight: 700; font-size: clamp(11px, 1.25vw, 16px); color: #fff; padding: 1px 6px 2px; background: rgba(11,14,46,.78); box-shadow: 0 0 0 2px #0b0e2e; text-shadow: 1px 1px 0 #000; }
+.world .w-mapnames span.cur { color: #ffe36e; box-shadow: 0 0 0 2px #ffe36e; }
+/* sem animação contínua no botão de ação: custa redesenho em aparelho fraco */
+.world .w-prompt { animation: none !important; }
