@@ -327,3 +327,28 @@
 .world .w-mapnames span.cur { color: #ffe36e; box-shadow: 0 0 0 2px #ffe36e; }
 /* sem animação contínua no botão de ação: custa redesenho em aparelho fraco */
 .world .w-prompt { animation: none !important; }
+
+/* ═════════ lote 8: cards mais bonitos (arsenal, mochila, bancada, mapa) ═════════ */
+.world .w-card { background: linear-gradient(#2c3172, #2c3172) top / 100% 46px no-repeat, repeating-linear-gradient(45deg, rgba(255,255,255,.022) 0 2px, transparent 2px 4px), #1f2358 !important; }
+.world .w-card > h3, .world .w-arsenal > h3 { font-family: 'PixelPingo', sans-serif; color: #ffe36e; text-shadow: 2px 2px 0 #0b0e2e; letter-spacing: .03em; }
+.world .w-card .w-sub { font-family: 'PixelPingo', sans-serif; color: #8be9ff; text-transform: uppercase; letter-spacing: .08em; font-size: 13px; border-top: 0; padding: 8px 0 2px; }
+.world .w-card .w-sub::before { content: '▸ '; color: #ffd34d; }
+.world .w-rec { background: #262a63 !important; padding: 8px 10px !important; margin: 6px 0 !important; box-shadow: inset 0 0 0 2px #171433, inset 3px 3px 0 0 rgba(255,255,255,.06), inset -3px -3px 0 0 rgba(0,0,0,.25); transition: transform .08s; }
+.world .w-rec:hover { transform: translateX(2px); box-shadow: inset 0 0 0 2px #ffd34d, inset 3px 3px 0 0 rgba(255,255,255,.06); }
+.world .w-rec b { font-family: 'PixelPingo', sans-serif; font-size: 15px; }
+.world .w-chip { background: #14183f !important; box-shadow: 0 0 0 2px #0b0e2e; padding: 2px 7px !important; }
+.world .w-chip.ok { color: #6ff0b8; } .world .w-chip.no { color: #ff8a8a; }
+.world .w-bag img, .world .w-rec img, .world .w-wcard img { image-rendering: pixelated; }
+.world .w-bagrow, .world .w-slot, .world .w-pet { border-radius: 0 !important; box-shadow: inset 0 0 0 2px #171433, inset 2px 2px 0 rgba(255,255,255,.08) !important; background: #262a63 !important; }
+.world .w-tab, .world [data-bagtab], .world [data-tab] { border-radius: 0 !important; font-family: 'PixelPingo', sans-serif; }
+/* arsenal */
+.world .w-card:has(.w-arsenal) { width: min(96vw, 860px); max-height: 92vh; }
+.world .w-wgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 4px 0 10px; }
+.world .w-wcard { position: relative; display: grid; gap: 3px; justify-items: start; text-align: left; padding: 10px 10px 9px; background: linear-gradient(var(--wc), var(--wc)) left / 4px 100% no-repeat, #262a63; color: #fff; border: 0; cursor: pointer; font: inherit; box-shadow: inset 0 0 0 2px #171433, inset 6px 3px 0 0 rgba(255,255,255,.05), 0 3px 0 #0b0e2e; transition: transform .08s; }
+.world .w-wcard:hover { transform: translateY(-2px); } .world .w-wcard:active { transform: translateY(1px); }
+.world .w-wcard b { font-family: 'PixelPingo', sans-serif; font-size: 15px; } .world .w-wcard small { color: #c9cdf5; font-size: 11.5px; line-height: 1.25; }
+.world .w-wcard i { font-style: normal; color: var(--wc); font-family: 'PixelPingo', sans-serif; font-size: 12px; } .world .w-wcard em { font-style: normal; font-size: 11px; color: #8be9ff; font-family: 'PixelPingo', sans-serif; }
+.world .w-wcard.lock { opacity: .55; filter: saturate(.6); } .world .w-wcard.on { box-shadow: inset 0 0 0 2px #ffd34d, 0 0 0 2px #ffd34d, 0 3px 0 #0b0e2e; }
+.world .w-wcard.t5::after { content: 'LENDÁRIA'; position: absolute; top: 6px; right: 6px; font: 700 9px 'PixelPingo', sans-serif; color: #171433; background: #ffd34d; padding: 1px 4px; }
+.world .w-wcard.t4::after { content: 'ÉPICA'; position: absolute; top: 6px; right: 6px; font: 700 9px 'PixelPingo', sans-serif; color: #171433; background: #c78bff; padding: 1px 4px; }
+.world .w-wcard img { width: 28px; height: 28px; }

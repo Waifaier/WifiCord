@@ -470,15 +470,12 @@ async function createPingoWorld(db, house, areFriends, clock = Date.now) {
         return { a, def, F, now };
       };
       const respawnMe = () => { const h = hpGet(uid), sp = spawnOf(uid), p = loadProf(uid), loss = Math.min(W.COMBAT.deathCap, Math.floor(p.bolotas * W.COMBAT.deathLoss)); p.bolotas -= loss; saveProf(uid, p); hpSave(uid, Math.ceil(h.max / 2), 0); P.x = sp.x; P.y = sp.y; P.cr = 9999; P.mulAt = 0; socket.to(chName).emit('p', { id: uid, x: Math.round(sp.x), y: Math.round(sp.y), f: 1 }); return { x: sp.x, y: sp.y, loss }; };
-      socket.on('foe:hit', (d, ack) => {
-        if (!rate('foe', 5)) return safe(ack, { error: 'Calma!' });
-        const c = foeCheck(d?.id); if (c.error) return safe(ack, { error: c.error }); const { a, def, F, now } = c;
-        if (now - (P.hitAt || 0) < W.COMBAT.cd * .8) return safe(ack, { ok: true, slow: true }); P.hitAt = now;
-        const p = loadProf(uid), tool = String(d?.tool || ''), tier = p.tools[tool] || 1, lvl = W.skillLevel(p.skills.combate || 0), pb = petB(uid);
-        let dmg = W.weaponDmg(W.WEAPON[tool] ? tool : '', tier) * (1 + .04 * lvl) * (1 + (pb.cacada || 0) * .5), crit = api.rnd() < .12; if (crit) dmg *= 1.6; dmg = Math.max(1, Math.round(dmg));
+      // dano num bicho (golpe normal ou poder): quem dá o último golpe leva os itens
+      const applyHit = (a, def, F, now, dmg, crit) => {
+        const pb = petB(uid);
         let s = foeHp.get(a.id); if (!s || now - s.at > (F.boss ? 90000 : 14000)) { s = { hp: F.hp, at: now, by: new Map() }; foeHp.set(a.id, s); }
         s.hp -= dmg; s.at = now; s.by.set(uid, (s.by.get(uid) || 0) + dmg);
-        if (s.hp > 0) { ns.emit('foe:hp', { id: a.id, hp: s.hp, max: F.hp }); return safe(ack, { ok: true, dmg, crit, hp: s.hp, max: F.hp }); }
+        if (s.hp > 0) { ns.emit('foe:hp', { id: a.id, hp: s.hp, max: F.hp }); return { ok: true, dmg, crit, hp: s.hp, max: F.hp }; }
         // derrotado: quem bateu recebe XP; quem deu o último golpe leva os itens e as Bolotas
         foeHp.delete(a.id); aniGo(a.id, F.re); ns.emit('foe:dead', { id: a.id });
         const got = {}; if (def.drop) got[def.drop] = (def.n || 1) + (api.rnd() < (pb.cacada || 0) ? 1 : 0);
@@ -487,7 +484,26 @@ async function createPingoWorld(db, house, areFriends, clock = Date.now) {
         tx(() => { give(uid, got); addBolotas(uid, bol); });
         const total = [...s.by.values()].reduce((x, y) => x + y, 0);
         for (const [u, dm] of s.by) { if (dm < F.hp * .12 && u !== uid) continue; const pp = loadProf(u), xp = Math.max(2, Math.round(F.xp * (dm / total) * (u === uid ? 1.3 : 1) + 1)), upx = addXp(pp, 'combate', xp); saveProf(u, pp); if (u === uid) up = upx; else notifyUser(u, 'foe:reward', { name: def.name, xp, up: upx, prof: profOut(u), inv: inv(u) }); }
-        safe(ack, { ok: true, dmg, crit, dead: true, got, bol, up, name: def.name, inv: inv(uid), prof: profOut(uid) });
+        return { ok: true, dmg, crit, dead: true, got, bol, up, name: def.name, inv: inv(uid), prof: profOut(uid) };
+      
+      };
+      socket.on('foe:hit', (d, ack) => {
+        if (!rate('foe', 5)) return safe(ack, { error: 'Calma!' });
+        const c = foeCheck(d?.id); if (c.error) return safe(ack, { error: c.error }); const { a, def, F, now } = c;
+        const wid = String(d?.weapon || ''), wp = X.WEAPONS[wid] && (inv(uid)[X.weaponItem(wid)] || 0) > 0 ? X.WEAPONS[wid] : null; // arma do arsenal (lote 8)
+        if (now - (P.hitAt || 0) < (wp ? wp.cd : W.COMBAT.cd) * .8) return safe(ack, { ok: true, slow: true }); P.hitAt = now;
+        const p = loadProf(uid), tool = String(d?.tool || ''), tier = p.tools[tool] || 1, lvl = W.skillLevel(p.skills.combate || 0), pb = petB(uid);
+        let dmg = (wp ? wp.dmg : W.weaponDmg(W.WEAPON[tool] ? tool : '', tier)) * (1 + .04 * lvl) * (1 + (pb.cacada || 0) * .5), crit = api.rnd() < .12; if (crit) dmg *= 1.6; dmg = Math.max(1, Math.round(dmg));
+        safe(ack, applyHit(a, def, F, now, dmg, crit));
+      });
+      // poder especial da arma (tecla I): acerta vários bichos de uma vez, com recarga
+      socket.on('foe:power', (d, ack) => {
+        if (!rate('power', 2)) return safe(ack, { error: 'Calma!' });
+        const wid = String(d?.weapon || ''), wp = X.WEAPONS[wid]; if (!wp || !wp.power || !((inv(uid)[X.weaponItem(wid)] || 0) > 0)) return safe(ack, { error: 'Essa arma não tem poder.' });
+        const pw = X.POWERS[wp.power], now = clock(); P.pw ||= {}; if (now - (P.pw[wid] || 0) < pw.cd * .9) return safe(ack, { error: 'O poder ainda está recarregando.' }); P.pw[wid] = now;
+        const lvl = W.skillLevel(loadProf(uid).skills.combate || 0), out = [];
+        for (const id of (Array.isArray(d?.ids) ? d.ids : []).slice(0, pw.max)) { const c = foeCheck(id); if (c.error) continue; const dmg = Math.max(1, Math.round(wp.dmg * pw.mul * (1 + .04 * lvl))); out.push({ id: c.a.id, ...applyHit(c.a, c.def, c.F, now, dmg, false) }); }
+        const dead = out.filter(o => o.dead); safe(ack, { ok: true, hits: out.map(o => ({ id: o.id, dmg: o.dmg, dead: !!o.dead, hp: o.hp, max: o.max, name: o.name, got: o.got, bol: o.bol })), inv: inv(uid), prof: profOut(uid), kills: dead.length });
       });
       socket.on('foe:touch', (d, ack) => {
         if (!rate('touch', 4)) return safe(ack, { error: 'Calma!' });

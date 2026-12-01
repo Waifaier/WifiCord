@@ -4,6 +4,8 @@
 // Dados e regras puras (sem desenho). Servidor e navegador chamam installExpansion(W) com o módulo
 // shared/world.mjs que já carregaram — este arquivo não importa nada para não criar uma segunda cópia do mundo.
 
+import { WEAPONS, POWERS, weaponItem, weaponOfItem, installWeapons, KIND_NAME, TIER_COL } from './weapons-x.mjs?v=20261201-mares8';
+export { WEAPONS, POWERS, weaponItem, weaponOfItem, KIND_NAME, TIER_COL };
 let W = null; // módulo do mundo (preenchido na instalação)
 
 /* ═════════ regiões novas (índices 12–40; a posição na grade fica em REG_POS do world.mjs) ═════════ */
@@ -145,11 +147,20 @@ const ANI_ROWS = [
   ['mumia', 'Múmia', 'hos', 'esqueleto', '#e8d8b0', '#c8a060', 1, { drop: 'ossoantigo', n: 1 }],
   ['peixecego', 'Peixe-cego', 'neu', 'sapinho', '#d8e0f0', '#ff9ab0', 1, { fact: 'No escuro total, ele enxerga pelo tato.' }],
   ['abelha', 'Abelha', 'neu', 'borboleta', '#ffd23a', '#2a2a3a', .9, { fact: 'Numa ilha de girassóis, as abelhas nunca ficam sem trabalho.' }],
+  ['tubarao', 'Tubarão', 'hos', 'jacare', '#6a7a8a', '#e8eef8', 1.6, { drop: 'presa', n: 2, swim: 1 }],
+  ['aguaviva', 'Água-viva', 'hos', 'fantasma', '#ff9ad8', '#8be9ff', 1, { drop: 'gosma', n: 1, swim: 1 }],
+  ['orca', 'Orca', 'hos', 'jacare', '#1a1a2a', '#ffffff', 2, { drop: 'presa', n: 2, swim: 1 }],
+  ['baleia', 'Baleia', 'neu', 'jacare', '#3a5a8a', '#c8d8f0', 3, { fact: 'A baleia canta músicas que viajam quilômetros debaixo d\'água.', swim: 1 }],
+  ['polvinho', 'Polvinho', 'neu', 'gosma', '#e85a4a', '#ffc0b0', 1, { fact: 'O polvo tem três corações e sangue azul.', swim: 1 }],
+  ['peixeespada', 'Peixe-espada', 'neu', 'cobra', '#5a8ae8', '#e8f0ff', 1.3, { fact: 'O peixe-espada nada a mais de 90 km/h.', swim: 1 }],
+  ['cavalomarinho', 'Cavalo-marinho', 'dom', 'sapinho', '#ffcf3d', '#ff9a3d', 1, { food: 'coral', pet: 'cavalomarinho', chance: .25, swim: 1 }],
+  ['tartamar2', 'Tartaruga-marinha', 'neu', 'tartaruga', '#3fb0a0', '#c8e8b0', 1.4, { fact: 'Ela volta para a mesma praia onde nasceu para botar ovos.', swim: 1 }],
   ['anjinho', 'Anjinho celeste', 'neu', 'passarinho', '#ffffff', '#ffd34d', 1.1, { fact: 'Dizem que ele guarda o caminho para o Coração do Mundo.' }],
 ];
 export const NEW_ANI = ANI_ROWS.map(([id, name, kind, base, col, acc, sc, extra]) => ({ id, name, kind, base, col, acc, sc, ...extra }));
 // espécies hostis novas: vida, dano, xp, bolotas, volta em s, itens
 export const NEW_FOE = {
+  tubarao: { hp: 110, atk: 20, xp: 30, bol: 16, re: 140, drops: [['presa', .9, 1, 3], ['perola', .2, 1, 1]] }, aguaviva: { hp: 40, atk: 14, xp: 14, bol: 7, re: 90, drops: [['gosma', .8, 1, 2]] }, orca: { hp: 220, atk: 28, xp: 60, bol: 30, re: 240, drops: [['presa', 1, 2, 4], ['perolanegra', .1, 1, 1]] },
   coiote: { hp: 46, atk: 12, xp: 14, bol: 6, re: 90, drops: [['presa', .4, 1, 1]] },
   onca: { hp: 84, atk: 18, xp: 26, bol: 14, re: 140, drops: [['presa', .8, 1, 2]] },
   sapodardo: { hp: 30, atk: 10, xp: 10, bol: 5, re: 80, drops: [['gosma', .6, 1, 2]] },
@@ -160,7 +171,7 @@ export const NEW_FOE = {
   aranhaceg: { hp: 64, atk: 16, xp: 20, bol: 10, re: 110, drops: [['teia', .9, 1, 2], ['gosma', .3, 1, 1]] },
   mumia: { hp: 96, atk: 18, xp: 30, bol: 15, re: 150, drops: [['ossoantigo', .9, 1, 2], ['velacera', .5, 1, 2]] },
 };
-export const FOE_SPD = { coiote: 2.4, onca: 2.6, sapodardo: 1.8, salamandrinha: 1.9, brasa: 1.7, cristalino: 1.1, larva: 1.5, aranhaceg: 2.1, mumia: 1.3 };
+export const FOE_SPD = { tubarao: 2.6, aguaviva: 1.2, orca: 2.4, coiote: 2.4, onca: 2.6, sapodardo: 1.8, salamandrinha: 1.9, brasa: 1.7, cristalino: 1.1, larva: 1.5, aranhaceg: 2.1, mumia: 1.3 };
 // salões das cavernas (coordenadas na região): o centro (64,48) é o salão de entrada; os outros viram salas ligadas por túneis
 export const CAVE_HUB = { x: 64, y: 48 };
 export const CAVE_ROOMS = [[24, 20], [100, 20], [24, 76], [100, 76], [64, 18], [64, 78], [22, 48], [106, 48]];
@@ -174,6 +185,7 @@ const SPAWN_ROWS = [
   ['papagaio', 13, 30, 30, 2], ['macaco', 13, 96, 66, 2], ['papagaio', 13, 96, 26, 2], ['foca', 12, 48, 38, 2], ['gaivota', 12, 70, 40, 3], ['golfinho', 14, 40, 70, 3], ['foca', 14, 90, 24, 2], ['caranguejo', 14, 100, 70, 2],
   ['salamandrinha', 15, 40, 60, 2], ['brasa', 15, 90, 60, 2], ['salamandrinha', 15, 84, 30, 2], ['corvo', 16, 34, 48, 2], ['fantasma', 16, 90, 30, 2], ['esqueleto', 16, 90, 66, 2], ['golfinho', 17, 40, 40, 3],
   ['tartaruga', 19, 40, 60, 2], ['tartaruga', 19, 88, 60, 2], ['caranguejo', 19, 64, 70, 2], ['anjinho', 24, 40, 50, 2], ['anjinho', 24, 90, 60, 2], ['cristalino', 24, 64, 66, 2],
+  ...[[12, 90, 70], [12, 20, 80], [13, 64, 90], [14, 20, 50], [14, 110, 40], [16, 110, 80], [17, 30, 80], [17, 100, 20], [19, 20, 20], [19, 110, 86], [24, 16, 86], [41, 70, 70], [42, 70, 20], [43, 20, 70], [44, 60, 40], [45, 40, 60], [46, 80, 80], [47, 30, 20], [48, 64, 48], [2, 64, 90], [2, 110, 10]].flatMap(([r, x, y], k) => [[['baleia', 'tubarao', 'aguaviva', 'polvinho', 'peixeespada', 'cavalomarinho', 'tartamar2', 'orca', 'golfinho'][k % 9], r, x, y, 4], [['aguaviva', 'peixeespada', 'polvinho', 'tubarao', 'cavalomarinho'][k % 5], r, (x + 30) % 120 + 4, (y + 22) % 88 + 4, 3]]),
   ['abelha', 49, 50, 50, 3], ['abelha', 49, 80, 30, 3], ['borboleta', 49, 64, 60, 3], ['passarinho', 49, 40, 80, 2], ['abelha', 50, 50, 20, 3], ['abelha', 50, 84, 50, 3], ['borboleta', 50, 64, 16, 3], ['coelhinho', 50, 40, 30, 2], ['passarinho', 50, 90, 24, 2],
   // cavernas: cada uma com os seus moradores
   ...[25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39].flatMap((r, k) => {
@@ -188,12 +200,12 @@ export const SPAWNS_X = SPAWN_ROWS;
 
 /* ═════════ pets e ovos novos ═════════ */
 export const NEW_PETS = {
-  cervoluz: ['Cervo-de-luz', '#e8e0ff', 4], tatu: ['Tatu', '#a88a6a', 2], macaco: ['Macaquinho', '#a0703a', 3], arara: ['Arara', '#ff3a3a', 3], guaxinim: ['Guaxinim', '#8a8a9a', 3], papagaio: ['Papagaio', '#3fd05a', 2],
+  cavalomarinho: ['Cavalo-marinho', '#ffcf3d', 3], cervoluz: ['Cervo-de-luz', '#e8e0ff', 4], tatu: ['Tatu', '#a88a6a', 2], macaco: ['Macaquinho', '#a0703a', 3], arara: ['Arara', '#ff3a3a', 3], guaxinim: ['Guaxinim', '#8a8a9a', 3], papagaio: ['Papagaio', '#3fd05a', 2],
   foca: ['Foca', '#8a9ab0', 3], toupeira: ['Toupeira', '#5a4a4a', 2], tartamar: ['Tartaruga-marinha', '#3fb0a0', 4], dragaomagma: ['Dragãozinho de magma', '#ff5a2a', 7], krakenzinho: ['Krakenzinho', '#c04a8a', 7],
   entbebe: ['Ent bebê', '#5a8a3a', 6], fenixceleste: ['Fênix celeste', '#bfa8ff', 8], hidrinha: ['Hidrinha', '#2a8a7a', 7], espectro: ['Espectrinho', '#d8d0ff', 6], golemcristal: ['Golenzinho de cristal', '#8be9ff', 6],
 };
 export const NEW_PET_INFO = {
-  tatu: { r: 'c', b: 'mina', v: .03 }, papagaio: { r: 'c', b: 'venda', v: .03 }, toupeira: { r: 'c', b: 'mina', v: .04 },
+  cavalomarinho: { r: 'r', b: 'pesca', v: .08 }, tatu: { r: 'c', b: 'mina', v: .03 }, papagaio: { r: 'c', b: 'venda', v: .03 }, toupeira: { r: 'c', b: 'mina', v: .04 },
   macaco: { r: 'i', b: 'coleta', v: .06 }, guaxinim: { r: 'i', b: 'tesouro', v: .05 }, foca: { r: 'i', b: 'pesca', v: .06 },
   arara: { r: 'r', b: 'venda', v: .06 }, cervoluz: { r: 'r', b: 'luz', v: .12 }, tartamar: { r: 'r', b: 'sede', v: .1 },
   golemcristal: { r: 'e', b: 'desconto', v: .06 }, espectro: { r: 'e', b: 'escudo', v: .14 }, entbebe: { r: 'e', b: 'lenha', v: .14 },
@@ -329,6 +341,10 @@ const GEN = {
     return { base: T.O, hub: { x: 64, y: 62 }, sail: true, land: T.EN, nodes: () => { c.spread('cristal', 14, [T.EN, T.CR]); c.spread('cristalazul', 8, [T.EN]); c.spread('florlua', 16, [T.EN]); c.spread('cogubrilho', 12, [T.EN]); c.spaced('pesca', 8, [T.CR], T.W, 6); } }; },
   // 41–48 · Oceano Sem Fim: mar fundo, só uns rochedos e redemoinhos para quem atravessa
   ...Object.fromEntries([41, 42, 43, 44, 45, 46, 47, 48].map(i => [i, c => { const { T } = W; c.rect(0, 0, 128, 96, T.O); const h = W.hash(i, 7, 77);
+    // ilhas pequenas espalhadas (as vizinhas da Ilha dos Girassóis ficam vazias de propósito)
+    const ISL = { 41: [[34, 30, 9, 6, 'G'], [92, 64, 7, 5, 'N']], 42: [[30, 62, 10, 7, 'JG'], [96, 26, 6, 4, 'S']], 43: [[64, 44, 12, 8, 'Q'], [22, 18, 5, 4, 'G']], 46: [[40, 48, 11, 8, 'CR'], [100, 20, 6, 4, 'G']], 47: [[70, 36, 10, 7, 'Y'], [26, 74, 6, 5, 'G']] }[i];
+    if (ISL) { seaGen(c, ISL.map(([x, y, rx, ry, g]) => ({ x, y, rx, ry, ground: T[g] }))); for (const [x, y, rx, ry] of ISL) for (let yy = y - ry; yy <= y + ry; yy++) for (let xx = x - rx; xx <= x + rx; xx++) if (W.hash(xx + i * 128, yy, 33) < .07 && (xx - x) ** 2 + (yy - y) ** 2 > 6 && ![T.O, T.W, T.S].includes(c.at(xx, yy))) c.set(xx, yy, T.TR); c.chest('ilha' + i, ISL[0][0], ISL[0][1], T[ISL[0][4]]);
+      return { base: T.O, hub: { x: ISL[0][0], y: ISL[0][1] }, sail: true, land: T.G, nodes: () => { c.spread('coqueiro', 8, [T.S, T.G, T.JG]); c.spread('concha', 12, [T.S]); c.spaced('pesca', 8, [T.S], T.W, 6); c.spread('arbusto', 6, [T.G, T.JG]); c.spread('cristal', 4, [T.CR]); c.spread('gelo', 4, [T.N]); c.spread('cacto', 4, [T.Q]); c.spaced('ostranegra', 1, [T.S], T.W, 20); c.spread('ninhomar', 1, [T.S]); } }; }
     if (h < .6) { const x = 20 + Math.floor(h * 80), y = 20 + Math.floor(W.hash(i, 8, 77) * 50); c.blob(x, y, 3, 2, T.W, null, i, .3); c.blob(x, y, 1.6, 1.2, T.R, null, i + 1, .2); }
     if (W.hash(i, 9, 77) < .5) c.prop({ k: 'redemoinho', x: 30 + Math.floor(W.hash(i, 10, 77) * 60), y: 20 + Math.floor(W.hash(i, 11, 77) * 50), w: 3, h: 3, solid: false });
     return { base: T.O, hub: { x: 64, y: 48 }, sail: true }; }])),
@@ -446,6 +462,7 @@ export function installExpansion(Wm, C) {
   Object.assign(ITEMS, NEW_ITEMS); Object.assign(PRICE, NEW_PRICE); Object.assign(NODE, NEW_NODES); Object.assign(HITS, NEW_HITS); Object.assign(HIT_TOOL, NEW_HIT_TOOL);
   for (const b of BOSSES_X) { ITEMS[b.trophy] = [b.trophyName, b.trophyCol]; PRICE[b.trophy] = b.price; }
   RECIPES.push(...NEW_RECIPES.map(r => ({ ...r })));
+  installWeapons(Wm); // arsenal (lote 8)
   // ferramentas lendárias
   TIER_NAME[5] = 'Lendária'; HIT_MUL[5] = .3; WEAPON.espada[5] = 40; WEAPON.machado[5] = 15; WEAPON.picareta[5] = 11; WEAPON.foice[5] = 8;
   for (const [k, cost] of Object.entries(TIER5)) if (TOOLS[k]) TOOLS[k].cost[5] = cost;
@@ -454,6 +471,7 @@ export function installExpansion(Wm, C) {
     abismo: { perolanegra: 1, estrela: 1 }, girassois: { semente: 30, mel: 8, estrela: 2 }, girassois2: { semente: 30, mel: 6, cristal: 4 }, tartaruga: { ovo_mar: 1, coco: 4 }, encantada: { florlua: 4, cogubrilho: 6, cristal: 2 }, canion: { cobre: 6, rubi: 1, osso: 4 }, selva: { esmeraldag: 1, cacau: 6, banana: 6 }, mangue: { perola: 2, junco: 8 }, celeste: { estrela: 3, cristalazul: 4 } };
   const CN = { farol: 'Baú do farol', esmeralda: 'Baú do náufrago', recife: 'Baú do recife', vulcao: 'Baú de obsidiana', nevoa: 'Baú assombrado', abismo: 'Baú do altar abissal', girassois: 'Baú do Girassol Gigante', girassois2: 'Baú do moinho', tartaruga: 'Baú do casco', encantada: 'Baú das fadas', canion: 'Baú do minerador', selva: 'Baú do templo', mangue: 'Baú do mangue', celeste: 'Baú celeste' };
   for (const [id, give] of Object.entries(CH)) CHESTS.push({ id, name: CN[id], give });
+  for (const i of [41, 42, 43, 46, 47]) CHESTS.push({ id: 'ilha' + i, name: 'Baú do náufrago perdido', give: { estrela: 1, perola: 2, perolanegra: i === 46 ? 1 : 0, cristal: 2 } });
   for (let i = 25; i < 40; i++) { const th = NEW_REGIONS[i - 12].theme, ores = CAVE_THEME[th].ores; CHESTS.push({ id: 'cv' + i, name: 'Baú de ' + NEW_REGIONS[i - 12].name, give: { [ores[0][0] === 'ninhocristal' ? 'cristal' : NEW_NODES[ores[0][0]]?.item || NODE[ores[0][0]]?.item || 'pedra']: 4, cristal: 2, estrela: i === 39 ? 3 : 1 } }); }
   // lojas novas: estaleiro (barcos) e peixaria do porto
   if (C?.VEH) { const sells = {}; for (const [id, v] of Object.entries(C.VEH)) if (v.kind === 'boat' && v.cost) sells[C.vehItem(id)] = v.price || 999; SHOPS.estaleiro = { name: 'Estaleiro do Porto', sells: { ...sells, corda: 21, tabua: 15 }, bonus: { tabua: 1.3, corda: 1.3, coral: 1.4 } }; }
@@ -484,7 +502,7 @@ export function installExpansion(Wm, C) {
   HOOKS.afterRegion = (c, idx, out) => {
     if (idx === 11) return paveCity(c, Wm);
     if (idx < 12 || idx === 40) return; const o = Wm.regOrigin(idx), sea = Wm.layerOf(idx) === 'sea';
-    for (const a of ANI_SPAWNS) { if (!a.x7 || Wm.regionIdx(a.hx, a.hy) !== idx) continue; const x = a.hx - o.x, y = a.hy - o.y, r = Math.max(2, Math.ceil(Math.max(a.rx, a.ry)) + 2);
+    for (const a of ANI_SPAWNS) { if (!a.x7 || Wm.regionIdx(a.hx, a.hy) !== idx || ANI[a.sp]?.swim) continue; const x = a.hx - o.x, y = a.hy - o.y, r = Math.max(2, Math.ceil(Math.max(a.rx, a.ry)) + 2);
       if (sea) { const T = Wm.T; c.blob(x, y, r + 1, r, T.S, [T.O, T.W, T.CO], x + y, .2); c.blob(x, y, r, r - 1, out.land ?? T.G, [T.S, T.TR, T.R, T.G, T.Y, T.D, T.JG, T.AS, T.EN, T.M, T.CR], x + y + 1, .2); continue; }
       c.blob(x, y, r, r, out.base, null, x * 3 + y, .2); c.road(out.hub.x, out.hub.y, x, y, 2, out.base); }
     // portas dos prédios do Porto: passagens para os interiores

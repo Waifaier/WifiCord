@@ -2,7 +2,7 @@
 // Cada pedaço do mapa (32×32) vira uma malha só; os recursos (que somem e voltam) são desenhados com "instâncias".
 import { THREE, GB, hash, noise2 } from './pingo3d-geo.mjs?v=20261127-casas';
 import * as M from './pingo3d-models.mjs?v=20261127-casas';
-import { PLOTS, houseBody, PAL, MW, MH, REGIONS, regionIdx, T } from '../shared/world.mjs?v=20261201-mares7d';
+import { PLOTS, houseBody, PAL, MW, MH, REGIONS, regionIdx, T } from '../shared/world.mjs?v=20261201-mares8';
 
 
 // bichos em 3D: uma malha por espécie (blocos coloridos), de frente para +z

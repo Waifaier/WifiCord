@@ -1,11 +1,12 @@
 // Mundo do Pingo · lote 7 no navegador: passagens (cavernas e interiores), portais, bancada portátil,
 // mapa das camadas, luz das cavernas (shader WebGL com plano B em 2D), partículas e sons de cada bioma
 // e os ataques especiais dos chefões. O servidor confere tudo; aqui só se desenha e se pede.
-import { BOSSES_X, PORTAL, NEW_ANI, ROOM, roomOrigin } from '../shared/world-x.mjs?v=20261201-mares7d';
-import { drawPortal, glowsOf } from './world-art-x.mjs?v=20261201-mares7d';
-import { buildTall } from './world-art.mjs?v=20261201-mares7d';
-import { aliasArt } from './animal-art.mjs?v=20261201-mares7d';
+import { BOSSES_X, PORTAL, NEW_ANI, ROOM, roomOrigin } from '../shared/world-x.mjs?v=20261201-mares8';
+import { drawPortal, glowsOf } from './world-art-x.mjs?v=20261201-mares8';
+import { buildTall } from './world-art.mjs?v=20261201-mares8';
+import { aliasArt } from './animal-art.mjs?v=20261201-mares8';
 import { drawText, drawTextCentered, textWidth } from './pixel.mjs?v=20261118-pixel1';
+import { createArms } from './mundo8.mjs?v=20261201-mares8';
 import { audio, isMuted } from './sfx.mjs?v=20261116-life2f';
 
 for (const a of NEW_ANI) aliasArt(a.id, a.base, { col: a.col, acc: a.acc, sc: a.sc });
@@ -72,7 +73,10 @@ export function createX7(env) {
   const portals = new Map(); let curReg = -1, layer = 'surface', theme = '', fade = 0, busy = false;
   let warps = [], wpN = -1; const balcoes = () => world.props.filter(p => p.k === 'movel' && p.m === 'balcao');
   let balc = null; // lista de balcões (cresce quando a região dos interiores é montada)
-  const bossHp = new Map(), bossAtk = new Map(), tele = []; // telegrafias: { x, y, r, t0, dur, kind, a, st, def, hit }
+  const bossHp = new Map(), bossAtk = new Map(), tele = [], bolts = [], introSeen = new Set(); let intro = null, victory = null, flashC = null, flashT = 0;
+  env.flash = col => { flashC = col; flashT = performance.now() / 1000; };
+  const A = createArms(env);
+  { const side = env.root.querySelector('.w-side'); if (side) { const b = document.createElement('button'); b.className = 'w-btn ico'; b.title = 'Arsenal (armas)'; b.setAttribute('aria-label', 'Arsenal'); b.innerHTML = '<svg viewBox="0 0 8 8" class="w-ic" shape-rendering="crispEdges" aria-hidden="true"><path fill="#ffd34d" d="M6 0h2v2H7v1H6v1H5v1H4v1H3V5h1V4h1V3h1V2h1z"/><path fill="#c8ccd8" d="M1 5h1v1h1v1H2v1H1V7H0V6h1z"/></svg>'; b.onclick = () => A.open(); side.prepend(b); } } // telegrafias: { x, y, r, t0, dur, kind, a, st, def, hit }
   const parts = []; let light = null, light2d = null, lightFail = false, litN = -1, litProps = [], fxQ = 1, lightImg = null, lightFrame = 0, mask = null;
 
   /* ── socket ── */
@@ -84,7 +88,7 @@ export function createX7(env) {
     });
     socket.on('portal:upd', d => { if (d.add) portals.set(d.add.id, d.add); if (d.del) portals.delete(d.del); });
     socket.on('foe:hp', d => { if (BOSS[WM.ANI_SPAWNS[d.id]?.sp]) bossHp.set(d.id, { hp: d.hp, max: d.max, t: performance.now() }); });
-    socket.on('foe:dead', d => bossHp.delete(d.id));
+    socket.on('foe:dead', d => { const b = BOSS[WM.ANI_SPAWNS[d.id]?.sp]; if (b && bossHp.has(d.id)) victory = { name: b.name, t0: performance.now() / 1000, col: b.acc }; bossHp.delete(d.id); });
   }
 
   /* ── o que dá para fazer perto ── */
@@ -140,6 +144,7 @@ export function createX7(env) {
     if (e.repeat) return false;
     if (e.code === 'KeyT') { if ((getInv().bancadap || 0) > 0) env.openBench(); else toast('Fabrique uma Bancada portátil na bancada (tábua, ferro e corda) para usar em qualquer lugar.'); return true; }
     if (e.code === 'KeyO') { openPortals(null); return true; }
+    if (e.code === 'KeyI') { A.power(); return true; }
     return false;
   }
 
@@ -185,6 +190,8 @@ export function createX7(env) {
   function entities(list, vis, now) {
     for (const p of portals.values()) if (vis(p.x, p.y)) list.push({ y: p.y, fn: c => { drawPortal(c, p.x, p.y, now, p.uid === myId()); if (Math.hypot(P.x - p.x, P.y - p.y) < 70) env.label(c, p.name, p.x, p.y - 44, p.uid === myId() ? '#c78bff' : '#8be9ff'); } });
     // ataques dos chefões: círculos que avisam antes de bater
+    A.entities(list, vis, now);
+    for (const q of bolts) list.push({ y: q.y + 20, fn: c => { c.fillStyle = '#171433'; c.fillRect(Math.round(q.x) - 4, Math.round(q.y) - 4, 9, 9); c.fillStyle = q.col; c.fillRect(Math.round(q.x) - 3, Math.round(q.y) - 3, 7, 7); c.fillStyle = '#fff'; c.fillRect(Math.round(q.x) - 1, Math.round(q.y) - 2, 2, 2); } });
     for (let i = tele.length - 1; i >= 0; i--) { const q = tele[i], a = (now - q.t0) / q.dur; if (a > 1.25) { tele.splice(i, 1); continue; } list.push({ y: q.y - 400, fn: c => drawTele(c, q, a, now) }); }
     // aura dos chefões
     for (const [id, st] of env.aniNow) { const sp = WM.ANI_SPAWNS[id]?.sp, b = BOSS[sp]; if (!b || !vis(st.x * TS, st.y * TS)) continue; list.push({ y: (st.y + 1) * TS - 1, fn: c => { const x = st.x * TS + 8, y = st.y * TS + 14, k = (Math.sin(now * 4) + 1) / 2, R = 10 + b.sc * 6; c.globalAlpha = .25 + k * .2; c.fillStyle = b.acc; for (let a2 = 0; a2 < 24; a2++) { const an = a2 / 24 * Math.PI * 2 + now; c.fillRect(Math.round(x + Math.cos(an) * R), Math.round(y + Math.sin(an) * R * .45), 2, 2); } c.globalAlpha = 1; } }); }
@@ -201,13 +208,17 @@ export function createX7(env) {
     for (const [id, st] of env.aniNow) {
       const a = WM.ANI_SPAWNS[id], b = BOSS[a?.sp]; if (!b) continue; const def = WM.ANI[a.sp];
       if (!(st.dp < 220)) { bossAtk.delete(id); continue; }
+      if (!introSeen.has(id)) { introSeen.add(id); intro = { name: b.name, sub: WM.REGIONS[b.reg]?.name || '', t0: now, col: b.acc }; }
+      const hpk = bossHp.get(id), angry = hpk && hpk.hp / hpk.max < .5;
       let s = bossAtk.get(id); if (!s) { s = { next: now + 2.5 }; bossAtk.set(id, s); }
-      if (now < s.next) continue; s.next = now + 3.2 + Math.random() * 1.6;
+      if (now < s.next) continue; s.next = now + (3.2 + Math.random() * 1.6) * (angry ? .6 : 1);
       const bx = st.x * TS + 8, by = st.y * TS + 12, pick = Math.random(), big = b.sc >= 3;
+      if (angry && pick < .3) { const n = big ? 12 : 8, a0 = Math.atan2(P.y - by, P.x - bx); for (let k = 0; k < n; k++) { const an = a0 + (k - (n - 1) / 2) * .22; bolts.push({ x: bx, y: by - 6, vx: Math.cos(an) * 120, vy: Math.sin(an) * 120, t0: now, a, st, def, col: b.acc }); } continue; }
       if (pick < .4) tele.push({ kind: 'slam', x: P.x, y: P.y - 2, r: big ? 34 : 26, t0: now, dur: .95, a, st, def });
       else if (pick < .7) tele.push({ kind: 'ring', x: bx, y: by, r: 150, t0: now, dur: 1.4, a, st, def, hit: 0 });
       else for (let k = 0; k < (big ? 5 : 3); k++) { const an = Math.random() * Math.PI * 2, d = 10 + Math.random() * 46; tele.push({ kind: 'rain', x: P.x + Math.cos(an) * d, y: P.y + Math.sin(an) * d * .6, r: 16, t0: now + k * .18, dur: 1.1, a, st, def }); }
     }
+    for (let i = bolts.length - 1; i >= 0; i--) { const q = bolts[i], dt = Math.min(.05, now - (q.t || now)); q.t = now; q.x += q.vx * dt; q.y += q.vy * dt; if (now - q.t0 > 2.4) { bolts.splice(i, 1); continue; } if (Math.hypot(P.x - q.x, P.y - 10 - q.y) < 9) { bolts.splice(i, 1); env.touchFoe(q.a, q.st, q.def, 1); } }
     // quem está dentro na hora do golpe apanha (o servidor limita e calcula o dano)
     for (const q of tele) {
       const a2 = (now - q.t0) / q.dur; if (q.done || a2 < 0) continue;
@@ -255,6 +266,10 @@ export function createX7(env) {
     // barra de vida do chefão mais perto
     let best = null; for (const [id, st] of env.aniNow) { const b = BOSS[WM.ANI_SPAWNS[id]?.sp]; if (b && st.dp < 240 && (!best || st.dp < best.st.dp)) best = { id, st, b }; }
     if (best) { const h = bossHp.get(best.id), f = h ? Math.max(0, h.hp / h.max) : 1, w = Math.min(200, VW - 120), x = (VW - w) >> 1, y = 22; ctx.fillStyle = '#171433'; ctx.fillRect(x - 2, y - 2, w + 4, 14); ctx.fillStyle = '#3a1a2a'; ctx.fillRect(x, y, w, 10); ctx.fillStyle = f > .5 ? '#ff4a5a' : f > .2 ? '#ff9a3d' : '#ffd34d'; ctx.fillRect(x, y, Math.round(w * f), 10); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(x, y, Math.round(w * f), 2); drawTextCentered(ctx, best.b.name.toUpperCase(), VW >> 1, y + 2, '#ffffff'); }
+    A.hud(ctx, VW, VH);
+    if (flashC && now - flashT < .25) { ctx.globalAlpha = .28 * (1 - (now - flashT) / .25); ctx.fillStyle = flashC; ctx.fillRect(0, 0, VW, VH); ctx.globalAlpha = 1; }
+    if (intro && now - intro.t0 < 2.6) { const k = now - intro.t0, a = Math.min(1, k * 3, (2.6 - k) * 2); ctx.globalAlpha = a; ctx.fillStyle = 'rgba(10,8,30,.75)'; ctx.fillRect(0, (VH >> 1) - 24, VW, 40); ctx.fillStyle = intro.col; ctx.fillRect(0, (VH >> 1) - 24, VW, 2); ctx.fillRect(0, (VH >> 1) + 14, VW, 2); drawTextCentered(ctx, 'CHEFÃO', VW >> 1, (VH >> 1) - 18, intro.col); drawTextCentered(ctx, intro.name.toUpperCase(), VW >> 1, (VH >> 1) - 6, '#ffffff'); drawTextCentered(ctx, intro.sub, VW >> 1, (VH >> 1) + 5, '#c9cdf5'); ctx.globalAlpha = 1; }
+    if (victory && now - victory.t0 < 4) { const k = now - victory.t0; for (let i = 0; i < 40; i++) { const x = (i * 53 + k * 30 * (1 + i % 3)) % VW, y = ((i * 37) % VH + k * 60 * (1 + i % 2)) % VH; ctx.fillStyle = ['#ffd34d', '#ff6a9a', '#6ff0b8', '#8be9ff'][i % 4]; ctx.fillRect(x | 0, y | 0, 3, 2); } ctx.globalAlpha = Math.min(1, (4 - k) * 2); drawTextCentered(ctx, 'CHEFÃO DERROTADO!', VW >> 1, 40, victory.col); drawTextCentered(ctx, victory.name.toUpperCase(), VW >> 1, 52, '#ffffff'); ctx.globalAlpha = 1; }
     if (fade > 0) { ctx.fillStyle = `rgba(10,8,24,${Math.min(1, fade)})`; ctx.fillRect(0, 0, VW, VH); fade = Math.max(0, fade - .045); }
   }
   function ambient(ctx, now, VW, VH, night) {
@@ -306,5 +321,5 @@ export function createX7(env) {
   }
   function destroy() { try { snd?.stop(); } catch { /* fim */ } }
 
-  return { bind, consider, handles, act, key, openMap, region, entities, over, destroy, layer: () => layer };
+  return { bind, consider, handles, act, key, openMap, region, entities, over, destroy, layer: () => layer, attack: () => A.attack(), arsenal: () => A.open() };
 }
